@@ -114,3 +114,7 @@ vp check    # Format / lint / type check
 - `server/`: the Hono API server (GitHub API access, local state, link previews)
 - `shared/`: types shared by the server and the client
 - `src/`: the React client
+
+## License
+
+[MIT](LICENSE)

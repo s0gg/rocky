@@ -68,3 +68,18 @@ jobs:
           allow-licenses: >-
             MIT, ISC, 0BSD, BSD-2-Clause, BSD-3-Clause, Apache-2.0, BlueOak-1.0.0,
             MPL-2.0, CC0-1.0, Unlicense
+
+  zizmor:
+    name: Audit workflows with zizmor
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # Static analysis of the workflows and the Dependabot config. Findings go to the
+      # log and fail the job; nothing is uploaded to code scanning.
+      - uses: zizmorcore/zizmor-action@v0.9.2
+        with:
+          advanced-security: false

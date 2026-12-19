@@ -10,7 +10,8 @@
     "start": "node server/main.ts",
     "serve": "vp build && node server/main.ts --open",
     "test": "vp test",
-    "check": "vp check"
+    "check": "vp check",
+    "prepare": "vp config --no-agent"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.12",

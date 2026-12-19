@@ -115,6 +115,19 @@ vp check    # Format / lint / type check
 - `shared/`: types shared by the server and the client
 - `src/`: the React client
 
+`vp install` also sets up a pre-commit hook that runs `vp check --fix` on staged files
+(`vp hooks disable` turns it off in a clone).
+
+CI runs on GitHub Actions: checks, tests and builds on the Node.js version in
+`.node-version` and on Node.js 24, reviews dependency changes in pull requests, audits the
+workflows with [zizmor](https://docs.zizmor.sh/), and verifies
+`.github/workflows/actions.lock`. After changing a `uses:` in a workflow, run
+[`gh actions-lock`](https://github.com/github/gh-actions-lock) to update the lockfile.
+
+Dependencies are installed under the supply-chain policies in `pnpm-workspace.yaml`
+(for example, only versions published at least a day ago), and Dependabot proposes
+updates after a 7-day cooldown.
+
 ## License
 
 [MIT](LICENSE)

@@ -36,5 +36,9 @@ export default defineConfig({
   test: {
     include: ["src/**/*.test.{ts,tsx}", "server/**/*.test.ts", "shared/**/*.test.ts"],
   },
+  // Run on staged files by the pre-commit hook in .vite-hooks.
+  staged: {
+    "*": "vp check --fix",
+  },
   plugins: lazyPlugins(() => [react(), tailwindcss(), rockyApi()]),
 });

@@ -6,7 +6,7 @@ Diffs are rendered with [diffs.com](https://diffs.com/) (`@pierre/diffs`).
 ## Requirements
 
 - [Vite+](https://viteplus.dev/) (the `vp` command)
-- Node.js 24 or later (TypeScript runs as is; tested on v26)
+- Node.js 24 or later (TypeScript runs as is). Development and CI use the version in `.node-version`; CI also tests on Node.js 24
 - [GitHub CLI](https://cli.github.com/), signed in with `gh auth login` (the token is read from `gh auth token`)
 
 No separate package manager is needed: `vp` fetches and uses the pnpm version pinned in

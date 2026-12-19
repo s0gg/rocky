@@ -14,14 +14,17 @@ concurrency:
 
 jobs:
   ci:
-    name: Check, test and build (Node.js ${{ matrix.node }})
+    name: Check, test and build (Node.js ${{ matrix.node-version || matrix.node-version-file }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        # The README promises Node.js 24 or later.
-        node: ["24", "26"]
+        include:
+          # The version development uses.
+          - node-version-file: .node-version
+          # The oldest version package.json and the README promise to support.
+          - node-version: "24"
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -30,7 +33,8 @@ jobs:
       # Installs Vite+, Node.js and the pnpm pinned in package.json, then runs `vp install`.
       - uses: voidzero-dev/setup-vp@v1.23.1
         with:
-          node-version: ${{ matrix.node }}
+          node-version: ${{ matrix.node-version }}
+          node-version-file: ${{ matrix.node-version-file }}
           cache: true
 
       - run: vp check

@@ -3,3 +3,19 @@ catalog:
   vite-plus: 1.10.0
 overrides:
   vite@*: "catalog:"
+
+# Supply-chain policies. Several match pnpm 12's defaults; they are written out so a
+# change of defaults cannot loosen them.
+# Install only versions published at least a day (in minutes) ago.
+minimumReleaseAge: 1440
+# Refuse a version published with weaker trust (e.g. without provenance) than earlier ones.
+trustPolicy: no-downgrade
+trustPolicyExclude:
+  # 1.0.x was published with provenance by another maintainer; later versions come from
+  # the maintainer who publishes @pierre/diffs, which has never had provenance. Reviewed
+  # per version, so a new release is checked again.
+  - "@pierre/theme@2.1.0"
+# Only direct dependencies may come from git repositories or tarball URLs.
+blockExoticSubdeps: true
+# Fail the install when a dependency's build script has not been reviewed in allowBuilds.
+strictDepBuilds: true

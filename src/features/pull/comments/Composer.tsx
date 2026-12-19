@@ -1,0 +1,134 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useRenderMarkdown } from "../../../api/hooks.ts";
+import { Markdown } from "../../../components/Markdown.tsx";
+import { Button, Kbd, Spinner } from "../../../components/ui.tsx";
+import { cx } from "../../../lib/cx.ts";
+
+/**
+ * Markdown textarea with a GitHub-rendered preview. Saving stores a local draft;
+ * nothing is sent to GitHub until the review is submitted.
+ */
+export function Composer({
+  repo,
+  initialValue = "",
+  placeholder = "Leave a comment (Markdown)",
+  submitLabel = "Save draft",
+  autoFocus = true,
+  busy = false,
+  onSubmit,
+  onCancel,
+  suggestion,
+}: {
+  repo: { owner: string; repo: string };
+  initialValue?: string;
+  placeholder?: string;
+  submitLabel?: string;
+  autoFocus?: boolean;
+  busy?: boolean;
+  onSubmit: (body: string) => void;
+  onCancel?: () => void;
+  /** Lines to prefill when inserting a ```suggestion block. */
+  suggestion?: string;
+}) {
+  const [value, setValue] = useState(initialValue);
+  const [tab, setTab] = useState<"write" | "preview">("write");
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const render = useRenderMarkdown(repo);
+
+  useEffect(() => {
+    if (autoFocus) textarea.current?.focus();
+  }, [autoFocus]);
+
+  const submit = () => {
+    if (value.trim() && !busy) onSubmit(value);
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    event.stopPropagation();
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      submit();
+    } else if (event.key === "Escape" && onCancel) {
+      event.preventDefault();
+      onCancel();
+    }
+  };
+
+  const insertSuggestion = () => {
+    const block = `\`\`\`suggestion\n${suggestion ?? ""}\n\`\`\`\n`;
+    setValue((v) => (v && !v.endsWith("\n") ? `${v}\n${block}` : `${v}${block}`));
+    textarea.current?.focus();
+  };
+
+  return (
+    <div className="rounded-md border border-border bg-canvas" onClick={(e) => e.stopPropagation()}>
+      <div className="flex items-center gap-1 border-b border-border bg-canvas-subtle px-2 pt-1">
+        {(["write", "preview"] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            className={cx(
+              "-mb-px rounded-t-md border px-3 py-1 text-xs",
+              tab === t
+                ? "border-border border-b-canvas bg-canvas font-medium"
+                : "border-transparent text-fg-muted",
+            )}
+            onClick={() => {
+              setTab(t);
+              if (t === "preview" && value.trim()) render.mutate(value);
+            }}
+          >
+            {t === "write" ? "Write" : "Preview"}
+          </button>
+        ))}
+        <div className="flex-1" />
+        {suggestion !== undefined && (
+          <Button
+            variant="invisible"
+            size="sm"
+            onClick={insertSuggestion}
+            title="Insert a suggestion block"
+          >
+            ± Suggest
+          </Button>
+        )}
+      </div>
+      <div className="p-2">
+        {tab === "write" ? (
+          <textarea
+            ref={textarea}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            onKeyDown={onKeyDown}
+            placeholder={placeholder}
+            rows={Math.min(14, Math.max(3, value.split("\n").length + 1))}
+            className="w-full resize-y rounded border border-border bg-canvas p-2 font-sans text-sm focus:border-accent focus:outline-none"
+          />
+        ) : (
+          <div className="min-h-16 p-2">
+            {render.isPending ? (
+              <Spinner />
+            ) : render.isError ? (
+              <span className="text-danger">{render.error.message}</span>
+            ) : (
+              <Markdown html={render.data?.html ?? ""} />
+            )}
+          </div>
+        )}
+        <div className="mt-2 flex items-center justify-end gap-2">
+          <span className="mr-auto text-xs text-fg-muted">
+            <Kbd>Ctrl</Kbd>+<Kbd>Enter</Kbd> to save
+          </span>
+          {onCancel && (
+            <Button size="sm" onClick={onCancel}>
+              Cancel
+            </Button>
+          )}
+          <Button size="sm" variant="primary" disabled={!value.trim() || busy} onClick={submit}>
+            {submitLabel}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

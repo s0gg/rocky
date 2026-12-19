@@ -1,0 +1,310 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import type { DashboardResponse, PullSummary, ReviewState } from "../shared/types.ts";
+import { createApp, type AppDeps } from "./app.ts";
+import { GitHubError } from "./github/client.ts";
+import { createFakeClient } from "./github/testing.ts";
+import { createReviewStore, type ReviewStore } from "./store/reviewStore.ts";
+
+const BASE = "http://127.0.0.1:4747";
+
+function summary(number: number): PullSummary {
+  return {
+    id: `PR_${number}`,
+    number,
+    title: "t",
+    url: "u",
+    repo: { owner: "acme", name: "app" },
+    author: null,
+    isDraft: false,
+    state: "OPEN",
+    createdAt: "",
+    updatedAt: "",
+    additions: 0,
+    deletions: 0,
+    changedFiles: 0,
+    headRefName: "",
+    baseRefName: "",
+    headOid: "",
+    reviewDecision: null,
+    labels: [],
+    commentCount: 0,
+    threadCount: 0,
+    unresolvedThreadCount: 0,
+    checks: null,
+    reviewRequests: [],
+    latestReviews: [],
+    viewerLatestReview: null,
+    draftCount: 0,
+  };
+}
+
+describe("app", () => {
+  let dir: string;
+  let store: ReviewStore;
+  let github: Record<string, ReturnType<typeof vi.fn>>;
+  let app: ReturnType<typeof createApp>;
+  let previewer: { preview: ReturnType<typeof vi.fn> };
+
+  const request = (path: string, init: RequestInit = {}) => app.request(`${BASE}${path}`, init);
+  const json = (method: string, body: unknown): RequestInit => ({
+    method,
+    headers: { "content-type": "application/json", origin: BASE },
+    body: JSON.stringify(body),
+  });
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "rocky-app-"));
+    let n = 0;
+    store = createReviewStore({ dir, newId: () => `d${++n}` });
+    github = {
+      viewer: vi.fn(async () => ({ login: "me", avatarUrl: "a" })),
+      dashboard: vi.fn(async (tab: string) => ({ tab, total: 2, pulls: [summary(1), summary(2)] })),
+      pull: vi.fn(async () => ({ number: 7 })),
+      commits: vi.fn(async () => []),
+      pullFiles: vi.fn(async () => ({ base: "b", head: "h", files: [], truncated: false })),
+      compareFiles: vi.fn(async () => ({ base: "b", head: "h", files: [], truncated: false })),
+      commitFiles: vi.fn(async () => ({ base: "p", head: "c", files: [], truncated: false })),
+      fileCommits: vi.fn(async () => ({ files: {} })),
+      fileContents: vi.fn(async (_repo: unknown, _ref: string, path: string) =>
+        path === "missing" ? null : "body",
+      ),
+      renderMarkdown: vi.fn(async () => "<p>x</p>"),
+      setThreadResolved: vi.fn(async () => undefined),
+      react: vi.fn(async () => [{ content: "HEART", count: 1, viewerHasReacted: true }]),
+      reactors: vi.fn(async () => ({ groups: [{ content: "HEART", count: 1, logins: ["me"] }] })),
+    };
+    previewer = { preview: vi.fn(async (url: string) => ({ kind: "web", url })) };
+    const deps: AppDeps = {
+      github: github as unknown as AppDeps["github"],
+      client: createFakeClient().client,
+      store,
+      previewer: previewer as unknown as AppDeps["previewer"],
+    };
+    app = createApp(deps);
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  describe("security guards", () => {
+    it("rejects requests whose Host is not a loopback name", async () => {
+      const res = await app.request("http://evil.example/api/viewer");
+      expect(res.status).toBe(403);
+      expect((await request("/api/viewer")).status).toBe(200);
+      expect((await app.request("http://localhost:5173/api/viewer")).status).toBe(200);
+    });
+
+    it("rejects cross-origin writes", async () => {
+      const res = await request("/api/repos/acme/app/pulls/7/drafts", {
+        ...json("POST", { kind: "comment", body: "x" }),
+        headers: { "content-type": "application/json", origin: "https://evil.example" },
+      });
+      expect(res.status).toBe(403);
+    });
+
+    it("requires JSON for writes", async () => {
+      const res = await request("/api/repos/acme/app/pulls/7/drafts", {
+        method: "POST",
+        headers: { "content-type": "text/plain", origin: BASE },
+        body: "{}",
+      });
+      expect(res.status).toBe(415);
+    });
+  });
+
+  it("returns the viewer", async () => {
+    await expect((await request("/api/viewer")).json()).resolves.toEqual({
+      login: "me",
+      avatarUrl: "a",
+    });
+  });
+
+  it("returns dashboard results with local draft counts", async () => {
+    await store.addDraft({ owner: "acme", repo: "app", number: 2 }, { kind: "comment", body: "x" });
+    const res = await request("/api/dashboard?tab=reviewed");
+    expect(github.dashboard).toHaveBeenCalledWith("reviewed");
+    const body = (await res.json()) as DashboardResponse;
+    expect(body.pulls.map((p) => p.draftCount)).toEqual([0, 1]);
+  });
+
+  it("validates the dashboard tab", async () => {
+    expect((await request("/api/dashboard?tab=nope")).status).toBe(400);
+  });
+
+  it("returns PR details and validates the PR number", async () => {
+    await request("/api/repos/acme/app/pulls/7");
+    expect(github.pull).toHaveBeenCalledWith({ owner: "acme", repo: "app", number: 7 });
+    expect((await request("/api/repos/acme/app/pulls/abc")).status).toBe(400);
+  });
+
+  it("maps GitHub errors to HTTP statuses", async () => {
+    github.pull!.mockRejectedValueOnce(new GitHubError(404, "Not Found"));
+    const res = await request("/api/repos/acme/app/pulls/7");
+    expect(res.status).toBe(404);
+    await expect(res.json()).resolves.toEqual({ error: "Not Found" });
+  });
+
+  it("serves file lists for the PR, ranges and single commits", async () => {
+    await request("/api/repos/acme/app/pulls/7/files?base=b&head=h");
+    expect(github.pullFiles).toHaveBeenCalledWith(
+      { owner: "acme", repo: "app", number: 7 },
+      { base: "b", head: "h" },
+    );
+    await request("/api/repos/acme/app/compare/aaa/bbb");
+    expect(github.compareFiles).toHaveBeenCalledWith({ owner: "acme", repo: "app" }, "aaa", "bbb");
+    await request("/api/repos/acme/app/commits/ccc/files");
+    expect(github.commitFiles).toHaveBeenCalledWith({ owner: "acme", repo: "app" }, "ccc");
+    expect((await request("/api/repos/acme/app/pulls/7/files")).status).toBe(400);
+  });
+
+  it("serves raw file contents", async () => {
+    const res = await request("/api/repos/acme/app/contents/abc?path=src/a.ts");
+    expect(await res.text()).toBe("body");
+    expect(github.fileContents).toHaveBeenCalledWith(
+      { owner: "acme", repo: "app" },
+      "abc",
+      "src/a.ts",
+    );
+    expect((await request("/api/repos/acme/app/contents/abc?path=missing")).status).toBe(404);
+  });
+
+  it("manages viewed state", async () => {
+    const res = await request(
+      "/api/repos/acme/app/pulls/7/state/viewed",
+      json("PUT", { kind: "unit", ids: ["u1"], viewed: true }),
+    );
+    expect(res.status).toBe(200);
+    const state = (await (
+      await request("/api/repos/acme/app/pulls/7/state")
+    ).json()) as ReviewState;
+    expect(Object.keys(state.viewedUnits)).toEqual(["u1"]);
+    expect(
+      (
+        await request(
+          "/api/repos/acme/app/pulls/7/state/viewed",
+          json("PUT", { kind: "bad", ids: [], viewed: true }),
+        )
+      ).status,
+    ).toBe(400);
+  });
+
+  it("creates, edits and deletes drafts", async () => {
+    const created = await request(
+      "/api/repos/acme/app/pulls/7/drafts",
+      json("POST", {
+        kind: "thread",
+        path: "a.ts",
+        subjectType: "LINE",
+        line: 2,
+        side: "RIGHT",
+        commitOid: "h",
+        body: "hi",
+      }),
+    );
+    expect(created.status).toBe(201);
+    expect(await created.json()).toMatchObject({ id: "d1", kind: "thread", line: 2 });
+
+    const edited = await request(
+      "/api/repos/acme/app/pulls/7/drafts/d1",
+      json("PATCH", { body: "edited" }),
+    );
+    expect(await edited.json()).toMatchObject({ body: "edited" });
+    expect(
+      (await request("/api/repos/acme/app/pulls/7/drafts/zz", json("PATCH", { body: "x" }))).status,
+    ).toBe(404);
+
+    const deleted = await request("/api/repos/acme/app/pulls/7/drafts/d1", {
+      method: "DELETE",
+      headers: { origin: BASE },
+    });
+    expect(deleted.status).toBe(204);
+    expect((await store.get({ owner: "acme", repo: "app", number: 7 })).drafts).toEqual([]);
+  });
+
+  it("rejects invalid drafts", async () => {
+    for (const bad of [
+      { kind: "comment", body: "   " },
+      {
+        kind: "thread",
+        path: "a.ts",
+        subjectType: "LINE",
+        side: "RIGHT",
+        commitOid: "h",
+        body: "x",
+      },
+      { kind: "reply", body: "x" },
+      { kind: "other", body: "x" },
+    ]) {
+      const res = await request("/api/repos/acme/app/pulls/7/drafts", json("POST", bad));
+      expect(res.status, JSON.stringify(bad)).toBe(400);
+    }
+  });
+
+  it("stores the review body", async () => {
+    await request("/api/repos/acme/app/pulls/7/state/review-body", json("PUT", { body: "LGTM" }));
+    expect((await store.get({ owner: "acme", repo: "app", number: 7 })).reviewBody).toBe("LGTM");
+  });
+
+  it("validates the review event on submit", async () => {
+    const res = await request(
+      "/api/repos/acme/app/pulls/7/submit",
+      json("POST", { event: "MERGE", body: "" }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("resolves threads", async () => {
+    await request("/api/threads/T1/resolve", json("POST", { resolved: true }));
+    expect(github.setThreadResolved).toHaveBeenCalledWith("T1", true);
+  });
+
+  it("adds and removes reactions", async () => {
+    const res = await request(
+      "/api/reactions/IC_1",
+      json("POST", { content: "HEART", reacted: true }),
+    );
+    await expect(res.json()).resolves.toEqual({
+      reactions: [{ content: "HEART", count: 1, viewerHasReacted: true }],
+    });
+    await request("/api/reactions/IC_1", json("POST", { content: "HEART", reacted: false }));
+    expect(github.react).toHaveBeenNthCalledWith(1, "IC_1", "HEART", true);
+    expect(github.react).toHaveBeenNthCalledWith(2, "IC_1", "HEART", false);
+  });
+
+  it("rejects unknown reactions", async () => {
+    for (const body of [{ content: "SMILE", reacted: true }, { content: "HEART" }]) {
+      const res = await request("/api/reactions/IC_1", json("POST", body));
+      expect(res.status).toBe(400);
+    }
+    expect(github.react).not.toHaveBeenCalled();
+  });
+
+  it("lists who reacted", async () => {
+    const res = await request("/api/reactions/IC_1");
+    await expect(res.json()).resolves.toEqual({
+      groups: [{ content: "HEART", count: 1, logins: ["me"] }],
+    });
+    expect(github.reactors).toHaveBeenCalledWith("IC_1");
+  });
+
+  it("renders markdown", async () => {
+    const res = await request("/api/repos/acme/app/markdown", json("POST", { text: "x" }));
+    await expect(res.json()).resolves.toEqual({ html: "<p>x</p>" });
+  });
+
+  it("previews links", async () => {
+    const res = await request(`/api/preview?url=${encodeURIComponent("https://example.com")}`);
+    await expect(res.json()).resolves.toEqual({ kind: "web", url: "https://example.com" });
+    expect((await request("/api/preview")).status).toBe(400);
+  });
+
+  it("answers unknown API paths with 404 JSON", async () => {
+    const res = await request("/api/nope");
+    expect(res.status).toBe(404);
+    await expect(res.json()).resolves.toEqual({ error: "Not found" });
+  });
+});

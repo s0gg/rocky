@@ -1,0 +1,256 @@
+@import "tailwindcss";
+
+@theme {
+  --color-canvas: light-dark(#ffffff, #0d1117);
+  --color-canvas-subtle: light-dark(#f6f8fa, #161b22);
+  --color-canvas-inset: light-dark(#eff2f5, #010409);
+  --color-border: light-dark(#d0d7de, #30363d);
+  --color-border-muted: light-dark(#e5e9ed, #21262d);
+  --color-fg: light-dark(#1f2328, #e6edf3);
+  --color-fg-muted: light-dark(#59636e, #9198a1);
+  --color-accent: light-dark(#0969da, #4493f8);
+  --color-accent-subtle: light-dark(#ddf4ff, #121d2f);
+  --color-success: light-dark(#1a7f37, #3fb950);
+  --color-success-subtle: light-dark(#dafbe1, #12261e);
+  --color-danger: light-dark(#d1242f, #f85149);
+  --color-danger-subtle: light-dark(#ffebe9, #25171c);
+  --color-attention: light-dark(#9a6700, #d29922);
+  --color-attention-subtle: light-dark(#fff8c5, #272115);
+  --color-done: light-dark(#8250df, #ab7df8);
+  --color-done-subtle: light-dark(#fbefff, #221c31);
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", "Hiragino Sans", "Noto Sans JP",
+    Helvetica, Arial, sans-serif;
+}
+
+:root {
+  color-scheme: light dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-fg);
+  font-size: 14px;
+}
+
+/* Rendered GitHub markdown (bodyHTML). */
+.markdown-body {
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.markdown-body > :first-child {
+  margin-top: 0;
+}
+.markdown-body > :last-child {
+  margin-bottom: 0;
+}
+.markdown-body p,
+.markdown-body ul,
+.markdown-body ol,
+.markdown-body pre,
+.markdown-body blockquote,
+.markdown-body table,
+.markdown-body details {
+  margin: 0 0 0.75em;
+}
+.markdown-body h1,
+.markdown-body h2,
+.markdown-body h3,
+.markdown-body h4 {
+  margin: 1em 0 0.5em;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.markdown-body h1 {
+  font-size: 1.5em;
+}
+.markdown-body h2 {
+  font-size: 1.3em;
+  border-bottom: 1px solid var(--color-border-muted);
+  padding-bottom: 0.2em;
+}
+.markdown-body h3 {
+  font-size: 1.15em;
+}
+.markdown-body ul {
+  list-style: disc;
+  padding-left: 2em;
+}
+.markdown-body ol {
+  list-style: decimal;
+  padding-left: 2em;
+}
+.markdown-body li.task-list-item {
+  list-style: none;
+}
+.markdown-body li.task-list-item input {
+  margin: 0 0.3em 0 -1.4em;
+  vertical-align: middle;
+}
+.markdown-body a {
+  color: var(--color-accent);
+}
+.markdown-body a:hover {
+  text-decoration: underline;
+}
+.markdown-body code {
+  font-family: var(--font-mono);
+  font-size: 85%;
+  padding: 0.15em 0.35em;
+  border-radius: 6px;
+  background: var(--color-canvas-inset);
+}
+.markdown-body pre {
+  font-family: var(--font-mono);
+  font-size: 85%;
+  padding: 0.8em 1em;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--color-canvas-subtle);
+  border: 1px solid var(--color-border-muted);
+}
+.markdown-body pre code {
+  padding: 0;
+  background: transparent;
+  font-size: 100%;
+}
+.markdown-body blockquote {
+  padding: 0 1em;
+  color: var(--color-fg-muted);
+  border-left: 0.25em solid var(--color-border);
+}
+.markdown-body table {
+  border-collapse: collapse;
+  display: block;
+  overflow: auto;
+}
+.markdown-body th,
+.markdown-body td {
+  border: 1px solid var(--color-border);
+  padding: 4px 10px;
+}
+.markdown-body img {
+  max-width: 100%;
+  display: inline-block;
+}
+.markdown-body video {
+  display: block;
+  max-width: 100%;
+  max-height: 480px;
+  background: #000;
+}
+.markdown-body details.details-reset {
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.markdown-body details.details-reset > summary {
+  padding: 4px 12px;
+  background: var(--color-canvas-subtle);
+}
+.markdown-body hr {
+  border-top: 1px solid var(--color-border);
+  margin: 1em 0;
+}
+.markdown-body details summary {
+  cursor: pointer;
+}
+.markdown-body .blob-code-addition,
+.markdown-body .blob-num-addition {
+  background: var(--color-success-subtle);
+}
+.markdown-body .blob-code-deletion,
+.markdown-body .blob-num-deletion {
+  background: var(--color-danger-subtle);
+}
+.markdown-body .js-suggested-changes-blob table,
+.markdown-body .blob-wrapper table {
+  display: table;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.markdown-body .blob-wrapper td {
+  border: none;
+  padding: 0 8px;
+}
+/* Permalink embeds: GitHub renders a link to lines of a file as a code snippet box. */
+.markdown-body .Box {
+  margin: 0 0 0.75em;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.markdown-body .Box-header {
+  padding: 6px 12px;
+  font-size: 12px;
+  background: var(--color-canvas-subtle);
+  border-bottom: 1px solid var(--color-border);
+}
+.markdown-body .Box-header p,
+.markdown-body .Box table {
+  margin: 0;
+}
+.markdown-body .Box-header .color-fg-muted {
+  color: var(--color-fg-muted);
+}
+.markdown-body .blob-wrapper-embedded {
+  overflow-x: auto;
+}
+.markdown-body .blob-wrapper td {
+  line-height: 20px;
+  vertical-align: top;
+}
+.markdown-body .blob-num {
+  width: 1%;
+  min-width: 40px;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--color-fg-muted);
+  user-select: none;
+}
+.markdown-body .blob-num::before {
+  content: attr(data-line-number);
+}
+.markdown-body .blob-code-inner {
+  white-space: pre;
+  tab-size: 8;
+}
+.markdown-body .user-mention,
+.markdown-body .team-mention {
+  font-weight: 600;
+}
+/* GitHub syntax highlighting classes inside fenced code. */
+.markdown-body .pl-k,
+.markdown-body .pl-kos {
+  color: light-dark(#cf222e, #ff7b72);
+}
+.markdown-body .pl-s,
+.markdown-body .pl-pds,
+.markdown-body .pl-s1 .pl-pds {
+  color: light-dark(#0a3069, #a5d6ff);
+}
+.markdown-body .pl-c {
+  color: light-dark(#59636e, #9198a1);
+}
+.markdown-body .pl-en,
+.markdown-body .pl-c1 {
+  color: light-dark(#8250df, #d2a8ff);
+}
+.markdown-body .pl-smi,
+.markdown-body .pl-v {
+  color: light-dark(#953800, #ffa657);
+}
+.markdown-body .pl-ent {
+  color: light-dark(#116329, #7ee787);
+}
+.markdown-body svg.octicon {
+  display: inline-block;
+  fill: currentColor;
+  vertical-align: text-bottom;
+}

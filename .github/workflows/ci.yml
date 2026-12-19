@@ -53,3 +53,18 @@ jobs:
       # Fails when .github/workflows/actions.lock is out of sync with the workflows
       # or a locked commit no longer verifies upstream. Run `gh actions-lock` to update it.
       - uses: github/gh-actions-lock@verify/v0.5.1
+
+  dependency-review:
+    name: Review dependency changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      # Fails a pull request that adds a dependency with a known vulnerability, or one
+      # whose license is not in this list (each is fine for a project released under MIT).
+      - uses: actions/dependency-review-action@v5.0.1
+        with:
+          fail-on-scopes: runtime, development
+          allow-licenses: >-
+            MIT, ISC, 0BSD, BSD-2-Clause, BSD-3-Clause, Apache-2.0, BlueOak-1.0.0,
+            MPL-2.0, CC0-1.0, Unlicense

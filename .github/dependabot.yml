@@ -1,0 +1,21 @@
+version: 2
+
+# Updates are not grouped: a group lets a release that is still cooling down ride along
+# with one that is not, which defeats the cooldown.
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # Longer than pnpm's minimumReleaseAge (1 day, see pnpm-workspace.yaml), so a
+    # compromised release has time to be found and pulled before it is proposed.
+    cooldown:
+      default-days: 7
+
+  # Also updates .github/workflows/actions.lock in the same pull request.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

@@ -23,12 +23,12 @@ jobs:
         # The README promises Node.js 24 or later.
         node: ["24", "26"]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       # Installs Vite+, Node.js and the pnpm pinned in package.json, then runs `vp install`.
-      - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
+      - uses: voidzero-dev/setup-vp@v1.23.1
         with:
           node-version: ${{ matrix.node }}
           cache: true
@@ -36,3 +36,16 @@ jobs:
       - run: vp check
       - run: vp test
       - run: vp build
+
+  verify-lockfile:
+    name: Verify actions.lock
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # Fails when .github/workflows/actions.lock is out of sync with the workflows
+      # or a locked commit no longer verifies upstream. Run `gh actions-lock` to update it.
+      - uses: github/gh-actions-lock@verify/v0.5.1

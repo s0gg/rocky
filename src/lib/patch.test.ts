@@ -7,6 +7,7 @@ import {
   splitPatch,
   toFileDiff,
   toHunkDiff,
+  wholeFile,
 } from "./patch.ts";
 
 const TWO_HUNKS = [
@@ -224,5 +225,17 @@ describe("hunkLines", () => {
 
   it("ignores lines outside the hunk", () => {
     expect(hunkLines(hunk!, "RIGHT", 1, 2)).toEqual([]);
+  });
+});
+
+describe("wholeFile", () => {
+  it("reads an added or a deleted file from its diff", () => {
+    expect(wholeFile(file({ status: "added", patch: "@@ -0,0 +1,2 @@\n+a\n+b" }))).toBe("a\nb");
+    expect(wholeFile(file({ status: "removed", patch: "@@ -1,2 +0,0 @@\n-a\n-b" }))).toBe("a\nb");
+  });
+
+  it("knows when the diff does not hold the whole file", () => {
+    expect(wholeFile(file())).toBeNull();
+    expect(wholeFile(file({ status: "added", patch: undefined }))).toBeNull();
   });
 });

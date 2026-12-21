@@ -42,6 +42,8 @@ export interface ComposerTarget {
 }
 
 export interface DiffListController {
+  /** Commit the shown diff ends at. */
+  head: string;
   viewed: Record<string, string>;
   currentUnit: string | null;
   comments: { enabled: boolean; leftSide: boolean };
@@ -53,6 +55,8 @@ export interface DiffListController {
   toggleFileOpen: (path: string, open: boolean) => void;
   toggleHunkOpen: (unitId: string, open: boolean) => void;
   setCurrent: (unitId: string) => void;
+  /** Unfolds a hunk, scrolls to one of its lines and highlights it. */
+  showLine: (unitId: string, side: DiffSide, line: number) => void;
   focusUnit?: (unitId: string) => void;
   selectScope: (scope: DiffScope) => void;
 }

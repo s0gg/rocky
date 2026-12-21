@@ -70,6 +70,12 @@ The server binds to `127.0.0.1` only.
 - **Reactions**: emoji reactions on the description, comments, reviews and review comments are shown;
   hover to see who reacted. Click the smiley button in a header, or a reaction, to add or remove your own.
   Reactions are not drafts: they are **applied on GitHub right away**.
+- **Test lists**: the beaker button in a file header (with the number of tests) lists the names of the tests
+  the file defines, nested in their `describe` blocks or Rust modules. Tests the diff adds or touches are
+  marked **new** or **changed**; click a test that is part of the diff to go to it. For TypeScript and
+  JavaScript, files named or placed as tests (`*.test.ts`, `*.spec.tsx`, `tests/`, …) are read, and
+  parameterized tests (`test.each`) are listed row by row. For Rust, every file is, as unit tests live next to
+  the code.
 - **From threads to the diff**: clicking a review thread's file path in the Conversation tab opens that
   line in the Files tab (unfolding it if it was viewed and folded).
 - **Full text of truncated text**: hover over text cut short with `…`, such as a commit headline or a file
@@ -110,6 +116,8 @@ and moved lines as long as the change itself is the same.
 - For files GitHub returns no diff for (large files, or later files in a compare with many changes), Rocky
   computes the diff from the file contents (the header shows **Computed diff**). Lines may be paired up
   slightly differently than on GitHub.
+- Test lists are read from the source without running it. Parts of a name that are only known at run time are
+  shown as `${…}`, and tests that Rust macros generate (`macro_rules!`) are not listed.
 - Binary files show no diff and can only be marked viewed as a whole file.
 
 ## Development

@@ -12,12 +12,17 @@ import {
   SidebarExpandIcon,
   XIcon,
 } from "@primer/octicons-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Ref } from "react";
 import { useSearchParams } from "react-router";
 import type { CommitInfo, ReviewThread, ThreadDraft } from "../../../../shared/types.ts";
 import { useFiles, useSetViewed } from "../../../api/hooks.ts";
 import { Button, EmptyState, ErrorMessage, Kbd, Spinner } from "../../../components/ui.tsx";
-import { locateThread, type ReviewAnnotation } from "../../../lib/annotations.ts";
+import {
+  locateThread,
+  toAnnotationSide,
+  type ReviewAnnotation,
+  type ThreadLocation,
+} from "../../../lib/annotations.ts";
 import {
   fileItemId,
   hunkItemId,
@@ -169,29 +174,31 @@ function FilesView({ commits }: { commits: CommitInfo[] }) {
     [setViewedMutation],
   );
 
-  // `?thread=<id>` (from the Conversation tab) opens that thread's lines, even inside
-  // viewed (collapsed or hidden) code, once the diff has loaded. The state is adjusted
-  // during render, guarded by the last handled link, so each link applies once.
+  const [scrollRequest, setScrollRequest] = useState<ScrollRequest | null>(null);
+  /** Opens a place in the diff, even inside viewed (collapsed or hidden) code, and scrolls to it. */
+  const reveal = ({ path, unitId, range }: ThreadLocation) => {
+    setSelectedPath(path);
+    setFileOpen((m) => new Map(m).set(path, true));
+    if (unitId) {
+      setHunkOpen((m) => new Map(m).set(unitId, true));
+      setCurrentUnit(unitId);
+    }
+    setScrollRequest(
+      unitId && range ? { id: hunkItemId(unitId), range } : { id: fileItemId(path), range: null },
+    );
+  };
+
+  // `?thread=<id>` (from the Conversation tab) opens that thread's lines once the
+  // diff has loaded. The state is adjusted during render, guarded by the last handled
+  // link, so each link applies once.
   const linkedThread = params.get("thread");
   const [handledThread, setHandledThread] = useState<string | null>(null);
-  const [scrollRequest, setScrollRequest] = useState<ScrollRequest | null>(null);
   if (linkedThread && linkedThread !== handledThread && files.data && !files.isPlaceholderData) {
     setHandledThread(linkedThread);
     const thread = pull.threads.find((t) => t.id === linkedThread);
     const target = thread ? locateThread(review, thread, { leftSide: comments.leftSide }) : null;
     setUnplacedThreadPath(thread && !target ? thread.path : null);
-    if (target) {
-      const { path, unitId, range } = target;
-      setSelectedPath(path);
-      setFileOpen((m) => new Map(m).set(path, true));
-      if (unitId) {
-        setHunkOpen((m) => new Map(m).set(unitId, true));
-        setCurrentUnit(unitId);
-      }
-      setScrollRequest(
-        unitId && range ? { id: hunkItemId(unitId), range } : { id: fileItemId(path), range: null },
-      );
-    }
+    if (target) reveal(target);
   }
 
   useEffect(() => {
@@ -218,6 +225,7 @@ function FilesView({ commits }: { commits: CommitInfo[] }) {
   }, [scrollRequest]);
 
   const controller: DiffListController = {
+    head: files.data?.head ?? pull.headOid,
     viewed,
     currentUnit,
     comments,
@@ -236,6 +244,15 @@ function FilesView({ commits }: { commits: CommitInfo[] }) {
     toggleFileOpen: (path, open) => setFileOpen((m) => new Map(m).set(path, open)),
     toggleHunkOpen: (unitId, open) => setHunkOpen((m) => new Map(m).set(unitId, open)),
     setCurrent: setCurrentUnit,
+    showLine: (unitId, side, line) => {
+      const unit = review.unitById.get(unitId);
+      if (!unit) return;
+      reveal({
+        path: unit.path,
+        unitId,
+        range: { start: line, end: line, side: toAnnotationSide(side) },
+      });
+    },
     focusUnit: (unitId) => {
       setCurrentUnit(unitId);
       setFocusMode(true);
@@ -498,6 +515,7 @@ function FilesView({ commits }: { commits: CommitInfo[] }) {
               viewed={viewed}
               diffStyle={diffStyle}
               controller={controller}
+              viewerRef={viewer}
               onNavigate={goToUnit}
               onToggleViewed={toggleCurrentViewed}
             />
@@ -527,6 +545,7 @@ function FocusView({
   viewed,
   diffStyle,
   controller,
+  viewerRef,
   onNavigate,
   onToggleViewed,
 }: {
@@ -535,6 +554,7 @@ function FocusView({
   viewed: Record<string, string>;
   diffStyle: "split" | "unified";
   controller: DiffListController;
+  viewerRef: Ref<CodeViewHandle<ReviewAnnotation, undefined>>;
   onNavigate: (unitId: string | null) => void;
   onToggleViewed: () => void;
 }) {
@@ -613,6 +633,7 @@ function FocusView({
           entries={entries}
           diffStyle={diffStyle}
           controller={{ ...controller, focusUnit: undefined }}
+          viewerRef={viewerRef}
         />
       </div>
     </div>

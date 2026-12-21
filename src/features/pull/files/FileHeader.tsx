@@ -19,6 +19,7 @@ import { ThreadView } from "../comments/ThreadView.tsx";
 import { usePullContext } from "../PullContext.tsx";
 import type { DiffListController } from "./DiffList.tsx";
 import { FileCommitsPopover } from "./FileCommitsPopover.tsx";
+import { TestsPopover } from "./TestsPopover.tsx";
 
 const STATUS: Partial<Record<FileStatus, { text: string; className: string }>> = {
   added: { text: "Added", className: "bg-success-subtle text-success" },
@@ -110,6 +111,7 @@ export function FileHeader({
         {progress.viewed}/{progress.total}
       </span>
       <DiffStat additions={file.additions} deletions={file.deletions} />
+      <TestsPopover model={model} head={controller.head} onShowLine={controller.showLine} />
       <FileNotesPopover
         path={file.path}
         enabled={controller.comments.enabled}

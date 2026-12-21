@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
+  ChangedFile,
   CommitInfo,
   DashboardResponse,
   DashboardTab,
@@ -19,8 +20,10 @@ import type {
   SubmitReviewRequest,
   SubmitReviewResponse,
 } from "../../shared/types.ts";
+import { wholeFile } from "../lib/patch.ts";
 import { findReactions, toggleReaction, updateReactions } from "../lib/reactions.ts";
 import type { ScopeRequest } from "../lib/scope.ts";
+import { mayContainTests, testOutline } from "../lib/testOutline.ts";
 import { apiGet, apiSend, apiUpload, pullPath, repoPath, type PullRef } from "./http.ts";
 
 export const keys = {
@@ -34,8 +37,8 @@ export const keys = {
   state: (pr: PullRef) => ["state", pr.owner, pr.repo, pr.number] as const,
   preview: (url: string) => ["preview", url] as const,
   reactors: (subjectId: string) => ["reactors", subjectId] as const,
-  contents: (owner: string, repo: string, ref: string, path: string) =>
-    ["contents", owner, repo, ref, path] as const,
+  tests: (pr: PullRef, ref: string, path: string) =>
+    ["tests", pr.owner, pr.repo, ref, path] as const,
 };
 
 export function useViewer() {
@@ -270,12 +273,29 @@ export function pasteImage(pr: PullRef, image: File) {
   return apiUpload<PasteImageResponse>(`${pullPath(pr)}/images`, image);
 }
 
-export function fetchFileContents(
+function fetchFileContents(
   repo: { owner: string; repo: string },
   ref: string,
   path: string,
+  signal: AbortSignal,
 ) {
   return apiGet<string>(
     `${repoPath(repo)}/contents/${encodeURIComponent(ref)}?path=${encodeURIComponent(path)}`,
+    signal,
   );
+}
+
+/** The tests a changed file defines at `ref`; for a deleted file, those it had. */
+export function useTests(pr: PullRef, ref: string, file: ChangedFile) {
+  return useQuery({
+    queryKey: keys.tests(pr, ref, file.path),
+    queryFn: async ({ signal }) =>
+      testOutline(
+        file.path,
+        wholeFile(file) ?? (await fetchFileContents(pr, ref, file.path, signal)),
+      ),
+    // Nothing is left to read at `ref` of a deleted file without a diff.
+    enabled: mayContainTests(file.path) && (file.status !== "removed" || Boolean(file.patch)),
+    staleTime: Infinity,
+  });
 }

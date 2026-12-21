@@ -122,6 +122,13 @@ export function toHunkDiff(file: ChangedFile, hunk: PatchHunk): FileDiffMetadata
   return withCacheKey(getSingularPatch(buildFilePatch(file, [hunk])), file, String(hunk.index));
 }
 
+/** The content of a file whose diff holds all of it, because it was added or deleted. */
+export function wholeFile(file: ChangedFile): string | null {
+  const side = file.status === "added" ? "RIGHT" : file.status === "removed" ? "LEFT" : null;
+  const [hunk] = splitPatch(file.patch);
+  return side && hunk ? hunkLines(hunk, side, 1, Infinity).join("\n") : null;
+}
+
 function withCacheKey(diff: FileDiffMetadata, file: ChangedFile, part: string): FileDiffMetadata {
   diff.cacheKey = stableHash(`${file.path}\0${file.blobSha ?? ""}\0${file.patch ?? ""}\0${part}`);
   return diff;

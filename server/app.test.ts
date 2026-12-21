@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -6,6 +6,8 @@ import type { DashboardResponse, PullSummary, ReviewState } from "../shared/type
 import { createApp, type AppDeps } from "./app.ts";
 import { GitHubError } from "./github/client.ts";
 import { createFakeClient } from "./github/testing.ts";
+import { localImagePath, MAX_IMAGE_BYTES } from "../shared/images.ts";
+import { createImageStore, type ImageStore } from "./store/imageStore.ts";
 import { createReviewStore, type ReviewStore } from "./store/reviewStore.ts";
 
 const BASE = "http://127.0.0.1:4747";
@@ -44,6 +46,8 @@ function summary(number: number): PullSummary {
 describe("app", () => {
   let dir: string;
   let store: ReviewStore;
+  let images: ImageStore;
+  let viewerPermission: string;
   let github: Record<string, ReturnType<typeof vi.fn>>;
   let app: ReturnType<typeof createApp>;
   let previewer: { preview: ReturnType<typeof vi.fn> };
@@ -58,7 +62,9 @@ describe("app", () => {
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "rocky-app-"));
     let n = 0;
-    store = createReviewStore({ dir, newId: () => `d${++n}` });
+    store = createReviewStore({ dir: join(dir, "reviews"), newId: () => `d${++n}` });
+    images = createImageStore({ dir: join(dir, "images") });
+    viewerPermission = "WRITE";
     github = {
       viewer: vi.fn(async () => ({ login: "me", avatarUrl: "a" })),
       dashboard: vi.fn(async (tab: string) => ({ tab, total: 2, pulls: [summary(1), summary(2)] })),
@@ -79,8 +85,13 @@ describe("app", () => {
     previewer = { preview: vi.fn(async (url: string) => ({ kind: "web", url })) };
     const deps: AppDeps = {
       github: github as unknown as AppDeps["github"],
-      client: createFakeClient().client,
+      client: createFakeClient({
+        graphql: {
+          ImageRepository: () => ({ repository: { databaseId: 42, viewerPermission } }),
+        },
+      }).client,
       store,
+      images,
       previewer: previewer as unknown as AppDeps["previewer"],
     };
     app = createApp(deps);
@@ -294,6 +305,74 @@ describe("app", () => {
   it("renders markdown", async () => {
     const res = await request("/api/repos/acme/app/markdown", json("POST", { text: "x" }));
     await expect(res.json()).resolves.toEqual({ html: "<p>x</p>" });
+  });
+
+  describe("pasted images", () => {
+    const PR = { owner: "acme", repo: "app", number: 7 };
+    const IMAGES = "/api/repos/acme/app/pulls/7/images";
+    const upload = (type: string, body: string | Uint8Array<ArrayBuffer>, origin = BASE) =>
+      request(IMAGES, { method: "POST", headers: { "content-type": type, origin }, body });
+
+    it("stores an image locally and serves it back", async () => {
+      const res = await upload("image/png", new Uint8Array([1, 2, 3]));
+      expect(res.status).toBe(201);
+      const { path } = (await res.json()) as { path: string };
+      expect(path).toMatch(/^\/api\/repos\/acme\/app\/pulls\/7\/images\/[0-9a-f-]{36}\.png$/);
+
+      const image = await request(path);
+      expect(image.status).toBe(200);
+      expect(image.headers.get("content-type")).toBe("image/png");
+      expect(image.headers.get("x-content-type-options")).toBe("nosniff");
+      expect([...new Uint8Array(await image.arrayBuffer())]).toEqual([1, 2, 3]);
+    });
+
+    it("answers 404 for an unknown image", async () => {
+      const path = localImagePath(PR, "11111111-1111-4111-8111-111111111111.png");
+      expect((await request(path)).status).toBe(404);
+    });
+
+    it("accepts only the image types GitHub shows", async () => {
+      // SVG can carry scripts, which would run with access to this API.
+      for (const type of ["image/svg+xml", "image/bmp", "text/plain", "application/json"]) {
+        expect((await upload(type, "x")).status, type).toBe(415);
+      }
+    });
+
+    it("rejects empty and oversized images", async () => {
+      expect((await upload("image/png", new Uint8Array())).status).toBe(400);
+      const res = await upload("image/png", new Uint8Array(MAX_IMAGE_BYTES + 1));
+      expect(res.status).toBe(413);
+      await expect(res.json()).resolves.toEqual({ error: expect.stringMatching(/10 MB/) });
+    });
+
+    it("rejects images from other origins", async () => {
+      const res = await upload("image/png", new Uint8Array([1]), "https://evil.example");
+      expect(res.status).toBe(403);
+    });
+
+    it("refuses at once when GitHub would not take the image later", async () => {
+      viewerPermission = "READ";
+      const res = await upload("image/png", new Uint8Array([1]));
+      expect(res.status).toBe(403);
+      await expect(res.json()).resolves.toEqual({ error: expect.stringMatching(/write access/) });
+    });
+
+    it("cleans up abandoned images but keeps those in drafts and the summary", async () => {
+      const add = () => images.add(PR, "image/png", new Uint8Array([1]));
+      const [inDraft, inSummary, abandoned] = [await add(), await add(), await add()];
+      await store.addDraft(PR, { kind: "comment", body: localImagePath(PR, inDraft) });
+      await store.setReviewBody(PR, localImagePath(PR, inSummary));
+      const old = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+      for (const name of [inDraft, inSummary, abandoned]) {
+        await utimes(join(dir, "images/acme/app/7", name), old, old);
+      }
+
+      await upload("image/png", new Uint8Array([1]));
+
+      await expect(images.get(PR, inDraft)).resolves.not.toBeNull();
+      await expect(images.get(PR, inSummary)).resolves.not.toBeNull();
+      await expect(images.get(PR, abandoned)).resolves.toBeNull();
+    });
   });
 
   it("previews links", async () => {

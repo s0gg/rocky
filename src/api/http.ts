@@ -35,6 +35,12 @@ export async function apiSend<T>(
   return handle<T>(await fetch(path, init));
 }
 
+/** Sends a file as it is, with its own content type. */
+export async function apiUpload<T>(path: string, file: Blob): Promise<T> {
+  const headers = { "content-type": file.type };
+  return handle<T>(await fetch(path, { method: "POST", headers, body: file }));
+}
+
 export interface PullRef {
   owner: string;
   repo: string;

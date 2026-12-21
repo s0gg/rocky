@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useRenderMarkdown } from "../../../api/hooks.ts";
+import type { PullRef } from "../../../api/http.ts";
 import { Markdown } from "../../../components/Markdown.tsx";
 import { Button, Kbd, Spinner } from "../../../components/ui.tsx";
 import { cx } from "../../../lib/cx.ts";
+import { usePasteImages } from "./usePasteImages.ts";
 
 /**
  * Markdown textarea with a GitHub-rendered preview. Saving stores a local draft;
  * nothing is sent to GitHub until the review is submitted.
  */
 export function Composer({
-  repo,
+  pr,
   initialValue = "",
   placeholder = "Leave a comment (Markdown)",
   submitLabel = "Save draft",
@@ -19,7 +21,7 @@ export function Composer({
   onCancel,
   suggestion,
 }: {
-  repo: { owner: string; repo: string };
+  pr: PullRef;
   initialValue?: string;
   placeholder?: string;
   submitLabel?: string;
@@ -33,14 +35,16 @@ export function Composer({
   const [value, setValue] = useState(initialValue);
   const [tab, setTab] = useState<"write" | "preview">("write");
   const textarea = useRef<HTMLTextAreaElement>(null);
-  const render = useRenderMarkdown(repo);
+  const render = useRenderMarkdown(pr);
+  const paste = usePasteImages({ pr, textarea, setValue });
+  const canSubmit = value.trim() !== "" && !busy && !paste.isPending;
 
   useEffect(() => {
     if (autoFocus) textarea.current?.focus();
   }, [autoFocus]);
 
   const submit = () => {
-    if (value.trim() && !busy) onSubmit(value);
+    if (canSubmit) onSubmit(value);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -100,6 +104,7 @@ export function Composer({
             value={value}
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={onKeyDown}
+            onPaste={paste.onPaste}
             placeholder={placeholder}
             rows={Math.min(14, Math.max(3, value.split("\n").length + 1))}
             className="w-full resize-y rounded border border-border bg-canvas p-2 font-sans text-sm focus:border-accent focus:outline-none"
@@ -115,16 +120,21 @@ export function Composer({
             )}
           </div>
         )}
+        {paste.error && (
+          <p role="alert" className="mt-1 text-xs text-danger">
+            {paste.error}
+          </p>
+        )}
         <div className="mt-2 flex items-center justify-end gap-2">
           <span className="mr-auto text-xs text-fg-muted">
-            <Kbd>Ctrl</Kbd>+<Kbd>Enter</Kbd> to save
+            <Kbd>Ctrl</Kbd>+<Kbd>Enter</Kbd> to save · paste to add images
           </span>
           {onCancel && (
             <Button size="sm" onClick={onCancel}>
               Cancel
             </Button>
           )}
-          <Button size="sm" variant="primary" disabled={!value.trim() || busy} onClick={submit}>
+          <Button size="sm" variant="primary" disabled={!canSubmit} onClick={submit}>
             {submitLabel}
           </Button>
         </div>

@@ -49,6 +49,17 @@ describe("GitHub client", () => {
     await expect(calls[0]!.json()).resolves.toEqual({ a: 1 });
   });
 
+  it("sends raw bytes as they are", async () => {
+    const { client, calls } = setup([jsonResponse({ url: "u" })]);
+    await client.rest("https://uploads.github.com/x", {
+      method: "POST",
+      bytes: new Uint8Array([1, 2, 3]),
+    });
+    expect(calls[0]!.url).toBe("https://uploads.github.com/x");
+    expect(calls[0]!.headers.get("content-type")).toBe("application/octet-stream");
+    expect([...new Uint8Array(await calls[0]!.arrayBuffer())]).toEqual([1, 2, 3]);
+  });
+
   it("throws GitHubError with status and message on failure", async () => {
     const { client } = setup([jsonResponse({ message: "Not Found" }, { status: 404 })]);
     const err = await client.rest("/nope").catch((e: unknown) => e);

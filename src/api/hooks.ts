@@ -8,6 +8,7 @@ import type {
   FileCommitsResponse,
   FilesResponse,
   LinkPreview,
+  PasteImageResponse,
   PullDetail,
   ReactionContent,
   ReactionGroup,
@@ -20,7 +21,7 @@ import type {
 } from "../../shared/types.ts";
 import { findReactions, toggleReaction, updateReactions } from "../lib/reactions.ts";
 import type { ScopeRequest } from "../lib/scope.ts";
-import { apiGet, apiSend, pullPath, repoPath, type PullRef } from "./http.ts";
+import { apiGet, apiSend, apiUpload, pullPath, repoPath, type PullRef } from "./http.ts";
 
 export const keys = {
   viewer: ["viewer"] as const,
@@ -262,6 +263,11 @@ export function useLinkPreview(url: string | null) {
     staleTime: 5 * 60_000,
     retry: false,
   });
+}
+
+/** Stores an image on this machine; it is uploaded to GitHub with the review. */
+export function pasteImage(pr: PullRef, image: File) {
+  return apiUpload<PasteImageResponse>(`${pullPath(pr)}/images`, image);
 }
 
 export function fetchFileContents(

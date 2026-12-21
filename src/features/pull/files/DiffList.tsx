@@ -256,7 +256,7 @@ export function DiffList({
               {meta.side === "LEFT" ? " (old)" : ""}
             </div>
             <Composer
-              repo={pr}
+              pr={pr}
               suggestion={suggestion}
               busy={addDraft.isPending}
               onCancel={closeComposer}

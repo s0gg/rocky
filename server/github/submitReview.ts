@@ -1,13 +1,17 @@
+import { findLocalImages } from "../../shared/images.ts";
 import type {
   CommentDraft,
+  Draft,
   ReplyDraft,
   ReviewEvent,
   SubmitFailure,
   SubmitReviewResponse,
   ThreadDraft,
 } from "../../shared/types.ts";
+import type { ImageStore } from "../store/imageStore.ts";
 import type { PullKey, ReviewStore } from "../store/reviewStore.ts";
 import type { GitHubClient } from "./client.ts";
+import { publishImages } from "./images.ts";
 import {
   ADD_COMMENT_MUTATION,
   ADD_REVIEW_MUTATION,
@@ -37,33 +41,71 @@ function threadInput(reviewId: string, draft: ThreadDraft) {
   return input;
 }
 
+interface Submission {
+  client: GitHubClient;
+  store: ReviewStore;
+  pr: PullKey;
+  event: ReviewEvent;
+  body: string;
+}
+
 /**
  * Publishes the locally stored drafts of a PR as one GitHub review.
  *
+ * The images pasted into them are uploaded first; when one fails, nothing is posted.
+ */
+export async function submitReview({
+  images,
+  ...submission
+}: Submission & { images: ImageStore }): Promise<SubmitReviewResponse> {
+  const { client, store, pr, body } = submission;
+  const { drafts } = await store.get(pr);
+  const texts = [{ id: null, body }, ...drafts];
+  const uploads = await publishImages({ client, images, pr, texts: texts.map((t) => t.body) });
+
+  const failures = texts.flatMap((text): SubmitFailure[] => {
+    const message = uploads.errorIn(text.body);
+    return message ? [{ draftId: text.id, message }] : [];
+  });
+  if (failures.length > 0) return { ok: false, submittedDraftIds: [], reviewUrl: null, failures };
+
+  const response = await postReview({
+    ...submission,
+    body: uploads.resolve(body),
+    drafts: drafts.map((draft) => ({ ...draft, body: uploads.resolve(draft.body) })),
+  });
+
+  // An image is only kept for as long as something unposted refers to it.
+  const left = await store.get(pr);
+  const unposted = [left.reviewBody, response.ok ? "" : body, ...left.drafts.map((d) => d.body)];
+  const needed = new Set(imageNames(unposted));
+  await images.remove(
+    pr,
+    imageNames(texts.map((t) => t.body)).filter((name) => !needed.has(name)),
+  );
+  return response;
+}
+
+const imageNames = (texts: string[]) =>
+  findLocalImages(texts.join("\n")).map((image) => image.name);
+
+/**
  * Line comments and replies are attached to the viewer's pending review (created
  * if needed) one by one; each attached draft is removed from the local store at
  * once, so a retry after a failure never posts a draft twice. The review is only
  * submitted when every draft was attached. Conversation comments are posted after
  * a successful submit.
  */
-export async function submitReview({
+async function postReview({
   client,
   store,
   pr,
   event,
   body,
-}: {
-  client: GitHubClient;
-  store: ReviewStore;
-  pr: PullKey;
-  event: ReviewEvent;
-  body: string;
-}): Promise<SubmitReviewResponse> {
-  const state = await store.get(pr);
-  const reviewDrafts = state.drafts.filter(
-    (d): d is ThreadDraft | ReplyDraft => d.kind !== "comment",
-  );
-  const commentDrafts = state.drafts.filter((d): d is CommentDraft => d.kind === "comment");
+  drafts,
+}: Submission & { drafts: Draft[] }): Promise<SubmitReviewResponse> {
+  const reviewDrafts = drafts.filter((d): d is ThreadDraft | ReplyDraft => d.kind !== "comment");
+  const commentDrafts = drafts.filter((d): d is CommentDraft => d.kind === "comment");
   const needsReview = reviewDrafts.length > 0 || event !== "COMMENT" || body.trim() !== "";
 
   if (!needsReview && commentDrafts.length === 0) {

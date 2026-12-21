@@ -2,6 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { localImagePath } from "../../shared/images.ts";
+import { createImageStore, type ImageStore } from "../store/imageStore.ts";
 import { createReviewStore, type ReviewStore } from "../store/reviewStore.ts";
 import { GitHubError } from "./client.ts";
 import { submitReview } from "./submitReview.ts";
@@ -31,11 +33,13 @@ const defaultHandlers = {
 describe("submitReview", () => {
   let dir: string;
   let store: ReviewStore;
+  let images: ImageStore;
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "rocky-submit-"));
     let n = 0;
-    store = createReviewStore({ dir, newId: () => `d${++n}` });
+    store = createReviewStore({ dir: join(dir, "reviews"), newId: () => `d${++n}` });
+    images = createImageStore({ dir: join(dir, "images") });
   });
 
   afterEach(async () => {
@@ -57,7 +61,14 @@ describe("submitReview", () => {
     await store.setReviewBody(PR, "summary");
     const { client, graphqlCalls } = createFakeClient({ graphql: defaultHandlers });
 
-    const result = await submitReview({ client, store, pr: PR, event: "APPROVE", body: "summary" });
+    const result = await submitReview({
+      client,
+      store,
+      images,
+      pr: PR,
+      event: "APPROVE",
+      body: "summary",
+    });
 
     expect(result).toEqual({
       ok: true,
@@ -114,7 +125,7 @@ describe("submitReview", () => {
     const { client, graphqlCalls } = createFakeClient({
       graphql: { ...defaultHandlers, PendingReview: pendingReview("REV_existing") },
     });
-    await submitReview({ client, store, pr: PR, event: "COMMENT", body: "" });
+    await submitReview({ client, store, images, pr: PR, event: "COMMENT", body: "" });
     expect(graphqlCalls.map((c) => c.operation)).toEqual([
       "PendingReview",
       "AddThread",
@@ -145,7 +156,7 @@ describe("submitReview", () => {
       body: "file",
     });
     const { client, graphqlCalls } = createFakeClient({ graphql: defaultHandlers });
-    await submitReview({ client, store, pr: PR, event: "COMMENT", body: "" });
+    await submitReview({ client, store, images, pr: PR, event: "COMMENT", body: "" });
     const threads = graphqlCalls
       .filter((c) => c.operation === "AddThread")
       .map((c) => c.variables.input);
@@ -194,7 +205,14 @@ describe("submitReview", () => {
       },
     });
 
-    const result = await submitReview({ client, store, pr: PR, event: "COMMENT", body: "" });
+    const result = await submitReview({
+      client,
+      store,
+      images,
+      pr: PR,
+      event: "COMMENT",
+      body: "",
+    });
 
     expect(result.ok).toBe(false);
     expect(result.submittedDraftIds).toEqual(["d1"]);
@@ -206,14 +224,28 @@ describe("submitReview", () => {
   it("posts only conversation comments when there is nothing for a review", async () => {
     await store.addDraft(PR, { kind: "comment", body: "hello" });
     const { client, graphqlCalls } = createFakeClient({ graphql: defaultHandlers });
-    const result = await submitReview({ client, store, pr: PR, event: "COMMENT", body: "" });
+    const result = await submitReview({
+      client,
+      store,
+      images,
+      pr: PR,
+      event: "COMMENT",
+      body: "",
+    });
     expect(result.ok).toBe(true);
     expect(graphqlCalls.map((c) => c.operation)).toEqual(["PendingReview", "AddComment"]);
   });
 
   it("submits an approval without drafts", async () => {
     const { client, graphqlCalls } = createFakeClient({ graphql: defaultHandlers });
-    const result = await submitReview({ client, store, pr: PR, event: "APPROVE", body: "" });
+    const result = await submitReview({
+      client,
+      store,
+      images,
+      pr: PR,
+      event: "APPROVE",
+      body: "",
+    });
     expect(result.ok).toBe(true);
     expect(graphqlCalls.map((c) => c.operation)).toEqual([
       "PendingReview",
@@ -224,7 +256,14 @@ describe("submitReview", () => {
 
   it("reports that there is nothing to submit", async () => {
     const { client } = createFakeClient({ graphql: defaultHandlers });
-    const result = await submitReview({ client, store, pr: PR, event: "COMMENT", body: "  " });
+    const result = await submitReview({
+      client,
+      store,
+      images,
+      pr: PR,
+      event: "COMMENT",
+      body: "  ",
+    });
     expect(result.ok).toBe(false);
     expect(result.failures[0]!.message).toMatch(/nothing to submit/i);
   });
@@ -242,6 +281,7 @@ describe("submitReview", () => {
     const result = await submitReview({
       client,
       store,
+      images,
       pr: PR,
       event: "REQUEST_CHANGES",
       body: "keep me",
@@ -251,5 +291,155 @@ describe("submitReview", () => {
       failures: [{ draftId: null, message: "Review body is required" }],
     });
     expect((await store.get(PR)).reviewBody).toBe("keep me");
+  });
+
+  describe("with pasted images", () => {
+    const addImage = (...bytes: number[]) =>
+      images.add(PR, "image/png", new Uint8Array(bytes.length ? bytes : [1]));
+    const markdown = (name: string) => `![image](${localImagePath(PR, name)})`;
+    const handlers = {
+      ...defaultHandlers,
+      ImageRepository: () => ({ repository: { databaseId: 42, viewerPermission: "WRITE" } }),
+    };
+    /** Answers uploads with https://up/1, https://up/2, … */
+    const uploads = () => {
+      let n = 0;
+      return () => ({ url: `https://up/${++n}` });
+    };
+
+    it("uploads them before posting and refers to the uploaded copies", async () => {
+      const [a, b] = [await addImage(1), await addImage(2)];
+      await store.addDraft(PR, { kind: "reply", threadId: "T", body: `see ${markdown(a)}` });
+      await store.addDraft(PR, { kind: "comment", body: `${markdown(a)}${markdown(b)}` });
+      const { client, graphqlCalls, restCalls } = createFakeClient({
+        graphql: handlers,
+        rest: uploads(),
+      });
+
+      const result = await submitReview({
+        client,
+        store,
+        images,
+        pr: PR,
+        event: "COMMENT",
+        body: `summary ${markdown(b)}`,
+      });
+
+      expect(result.ok).toBe(true);
+      expect(restCalls).toHaveLength(2);
+      const input = (operation: string) =>
+        graphqlCalls.find((c) => c.operation === operation)!.variables.input;
+      // The summary comes first, so its image is uploaded first.
+      expect(input("SubmitReview")).toMatchObject({ body: "summary ![image](https://up/1)" });
+      expect(input("AddThreadReply")).toMatchObject({ body: "see ![image](https://up/2)" });
+      expect(input("AddComment")).toMatchObject({
+        body: "![image](https://up/2)![image](https://up/1)",
+      });
+      await expect(images.get(PR, a)).resolves.toBeNull();
+      await expect(images.get(PR, b)).resolves.toBeNull();
+    });
+
+    it("posts nothing when an image cannot be uploaded", async () => {
+      const name = await addImage();
+      await store.addDraft(PR, { kind: "comment", body: "no image" });
+      await store.addDraft(PR, { kind: "comment", body: markdown(name) });
+      const { client, graphqlCalls } = createFakeClient({
+        graphql: handlers,
+        rest: () => {
+          throw new GitHubError(422, "Size is too big");
+        },
+      });
+      const result = await submitReview({
+        client,
+        store,
+        images,
+        pr: PR,
+        event: "APPROVE",
+        body: "",
+      });
+      expect(result).toEqual({
+        ok: false,
+        submittedDraftIds: [],
+        reviewUrl: null,
+        failures: [{ draftId: "d2", message: "Could not upload an image: Size is too big" }],
+      });
+      expect(graphqlCalls.map((c) => c.operation)).toEqual(["ImageRepository"]);
+      expect((await store.get(PR)).drafts).toHaveLength(2);
+      await expect(images.get(PR, name)).resolves.not.toBeNull();
+    });
+
+    it("reports an image that is not stored for this pull request", async () => {
+      const elsewhere = localImagePath(
+        { ...PR, number: 8 },
+        "11111111-1111-4111-8111-111111111111.png",
+      );
+      const { client, restCalls } = createFakeClient({ graphql: handlers, rest: uploads() });
+      const result = await submitReview({
+        client,
+        store,
+        images,
+        pr: PR,
+        event: "COMMENT",
+        body: `![image](${elsewhere})`,
+      });
+      expect(result.ok).toBe(false);
+      expect(result.failures).toEqual([
+        { draftId: null, message: expect.stringMatching(/paste it again/i) },
+      ]);
+      expect(restCalls).toEqual([]);
+    });
+
+    it("does not upload an image again when a submit is retried", async () => {
+      const name = await addImage();
+      const body = markdown(name);
+      let failing = true;
+      const { client, graphqlCalls, restCalls } = createFakeClient({
+        graphql: {
+          ...handlers,
+          SubmitReview: () => {
+            if (failing) throw new GitHubError(422, "nope");
+            return defaultHandlers.SubmitReview();
+          },
+        },
+        rest: uploads(),
+      });
+      const submit = () => submitReview({ client, store, images, pr: PR, event: "COMMENT", body });
+
+      expect((await submit()).ok).toBe(false);
+      await expect(images.get(PR, name)).resolves.not.toBeNull();
+      failing = false;
+      expect((await submit()).ok).toBe(true);
+
+      expect(restCalls).toHaveLength(1);
+      expect(graphqlCalls.at(-1)!.variables.input).toMatchObject({
+        body: "![image](https://up/1)",
+      });
+    });
+
+    it("keeps an image that a draft left behind still needs", async () => {
+      const name = await addImage();
+      await store.addDraft(PR, { kind: "comment", body: `first ${markdown(name)}` });
+      await store.addDraft(PR, { kind: "comment", body: `second ${markdown(name)}` });
+      const { client } = createFakeClient({
+        graphql: {
+          ...handlers,
+          AddComment: (_vars, call) => {
+            if (call === 1) throw new GitHubError(422, "nope");
+            return defaultHandlers.AddComment();
+          },
+        },
+        rest: uploads(),
+      });
+      const result = await submitReview({
+        client,
+        store,
+        images,
+        pr: PR,
+        event: "COMMENT",
+        body: "",
+      });
+      expect(result.submittedDraftIds).toEqual(["d1"]);
+      await expect(images.get(PR, name)).resolves.not.toBeNull();
+    });
   });
 });

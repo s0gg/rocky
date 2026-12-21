@@ -1,10 +1,32 @@
 import { NoteIcon, PencilIcon, TrashIcon } from "@primer/octicons-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { isLocalImagePath } from "../../../../shared/images.ts";
 import type { Draft } from "../../../../shared/types.ts";
 import { useDeleteDraft, useUpdateDraft } from "../../../api/hooks.ts";
 import { Button } from "../../../components/ui.tsx";
 import { usePullContext } from "../PullContext.tsx";
 import { Composer } from "./Composer.tsx";
+
+/** The draft as written, except that pasted images are shown instead of their Markdown. */
+function withPastedImages(body: string): ReactNode[] {
+  const pieces: ReactNode[] = [];
+  let end = 0;
+  for (const match of body.matchAll(/!\[([^\]]*)\]\(([^)\s]+)\)/g)) {
+    const [markdown, alt, path] = match;
+    if (!isLocalImagePath(path!)) continue;
+    pieces.push(
+      body.slice(end, match.index),
+      <img
+        key={match.index}
+        src={path}
+        alt={alt}
+        className="my-1 block max-h-64 max-w-full rounded border border-border"
+      />,
+    );
+    end = match.index + markdown.length;
+  }
+  return [...pieces, body.slice(end)];
+}
 
 export function DraftCard({ draft, context }: { draft: Draft; context?: string }) {
   const { pr } = usePullContext();
@@ -15,7 +37,7 @@ export function DraftCard({ draft, context }: { draft: Draft; context?: string }
   if (editing) {
     return (
       <Composer
-        repo={pr}
+        pr={pr}
         initialValue={draft.body}
         submitLabel="Update"
         busy={update.isPending}
@@ -53,7 +75,7 @@ export function DraftCard({ draft, context }: { draft: Draft; context?: string }
           <TrashIcon size={14} />
         </Button>
       </div>
-      <div className="text-sm whitespace-pre-wrap">{draft.body}</div>
+      <div className="text-sm whitespace-pre-wrap">{withPastedImages(draft.body)}</div>
     </div>
   );
 }

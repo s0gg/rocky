@@ -139,7 +139,7 @@ export function ThreadView({
           {thread.viewerCanReply &&
             (replying ? (
               <Composer
-                repo={pr}
+                pr={pr}
                 placeholder="Write a reply (saved as a draft)"
                 busy={addDraft.isPending}
                 onCancel={() => setReplying(false)}

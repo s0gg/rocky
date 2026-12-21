@@ -56,6 +56,9 @@ The server binds to `127.0.0.1` only.
 - **Drafts and batch submission**: comments on lines, ranges and files, replies to threads and
   conversation comments are saved locally as drafts and posted together to GitHub with **Submit review**
   (comment / approve / request changes).
+- **Pasting images**: paste an image (PNG, JPEG, GIF or WebP, up to 10 MB) into any comment or the review
+  summary. It is kept on this machine with the draft and uploaded to GitHub when you submit the review. If an
+  image cannot be uploaded, nothing is posted.
 - **Link previews**: clicking a link in a comment or description opens a preview in place instead of
   navigating away (issues, pull requests, commits, permalinks and general web pages). Modified clicks open
   links as usual. Commits of the pull request on screen can be opened in Rocky with **Open in Rocky**.
@@ -89,6 +92,8 @@ Use the `+` next to a line number to write a comment (drag across line numbers f
 ## Where data is kept
 
 - Viewed state and drafts: `$XDG_DATA_HOME/rocky` (default `~/.local/share/rocky`; override with `ROCKY_DATA_DIR`)
+- Pasted images: the `images` folder in the same place, until they are posted. Images that no draft uses are
+  removed after a week, the next time you paste one into the same pull request.
 - GitHub API cache: `$XDG_CACHE_HOME/rocky` (default `~/.cache/rocky`; override with `ROCKY_CACHE_DIR`)
 
 A hunk's viewed state is stored under an ID computed from the hunk's changes, so it survives force pushes
@@ -98,6 +103,9 @@ and moved lines as long as the change itself is the same.
 
 - GitHub attaches review comments to the latest commit, so comments can only be written while the view
   includes the latest commit. Comments on deleted (old) lines are only possible in the **All commits** view.
+- Images can only be pasted in repositories you have write access to: GitHub does not accept uploads from
+  anyone else outside its website. Rocky uploads them to the same endpoint as `gh pr comment --attach`, which
+  GitHub does not document.
 - Diffs of commit ranges use GitHub's compare API, so only some files are shown when more than 300 changed.
 - For files GitHub returns no diff for (large files, or later files in a compare with many changes), Rocky
   computes the diff from the file contents (the header shows **Computed diff**). Lines may be paired up

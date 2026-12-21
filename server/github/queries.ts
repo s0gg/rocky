@@ -125,6 +125,11 @@ query IssueOrPull($owner: String!, $name: String!, $number: Int!) {
   }
 }`;
 
+export const IMAGE_REPOSITORY_QUERY = `
+query ImageRepository($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) { databaseId viewerPermission }
+}`;
+
 export const PENDING_REVIEW_QUERY = `
 query PendingReview($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {

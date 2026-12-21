@@ -64,7 +64,7 @@ export function ConversationTab() {
             ))}
             <Composer
               key={composerKey}
-              repo={pr}
+              pr={pr}
               autoFocus={false}
               placeholder="Comment on this pull request (saved as a draft and posted when you submit your review)"
               busy={addDraft.isPending}

@@ -1,3 +1,5 @@
+import { isLocalImagePath } from "../../shared/images.ts";
+
 export function relativeTime(iso: string | null | undefined, now: Date = new Date()): string {
   if (!iso) return "";
   const date = new Date(iso);
@@ -22,8 +24,12 @@ export function shortOid(oid: string): string {
   return oid.slice(0, 7);
 }
 
-/** GitHub's HTML links some things (such as the commit of a permalink embed) relative to github.com. */
+/**
+ * GitHub's HTML links some things (such as the commit of a permalink embed) relative to
+ * github.com. Images pasted into a draft are served by this app and stay as they are.
+ */
 export function absoluteGitHubUrl(href: string): string {
+  if (isLocalImagePath(href)) return href;
   return href.startsWith("/") && !href.startsWith("//") ? `https://github.com${href}` : href;
 }
 

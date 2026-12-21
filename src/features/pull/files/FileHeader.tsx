@@ -185,7 +185,7 @@ function FileNotesPopover({
           ))}
           {enabled ? (
             <Composer
-              repo={pr}
+              pr={pr}
               autoFocus={threads.length === 0}
               placeholder="Comment on the whole file (saved as a draft)"
               busy={addDraft.isPending}

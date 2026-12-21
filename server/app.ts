@@ -1,14 +1,26 @@
 import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import {
+  findLocalImages,
+  IMAGE_TOO_LARGE,
+  isImageType,
+  localImagePath,
+  MAX_IMAGE_BYTES,
+  UNSUPPORTED_IMAGE,
+} from "../shared/images.ts";
 import {
   DASHBOARD_TABS,
   type DashboardTab,
   type LinkPreview,
+  type PasteImageResponse,
   type ReactResponse,
 } from "../shared/types.ts";
 import { GitHubError, type GitHubClient } from "./github/client.ts";
+import { imageRepositoryId } from "./github/images.ts";
 import type { GitHubService } from "./github/service.ts";
 import { submitReview } from "./github/submitReview.ts";
+import type { ImageStore } from "./store/imageStore.ts";
 import type { PullKey, ReviewStore } from "./store/reviewStore.ts";
 import {
   parseBodyField,
@@ -23,8 +35,12 @@ export interface AppDeps {
   github: GitHubService;
   client: GitHubClient;
   store: ReviewStore;
+  images: ImageStore;
   previewer: { preview(url: string): Promise<LinkPreview> };
 }
+
+/** How long an image that no draft refers to is kept; its comment may still be open. */
+const ABANDONED_IMAGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -76,12 +92,13 @@ async function readJson(c: Context): Promise<unknown> {
   }
 }
 
-export function createApp({ github, client, store, previewer }: AppDeps) {
+export function createApp({ github, client, store, images, previewer }: AppDeps) {
   const app = new Hono();
 
   // The server holds a GitHub token, so only answer requests addressed to a
   // loopback host name (blocks DNS rebinding) and only accept writes from our
-  // own origin with a JSON body (blocks cross-site request forgery).
+  // own origin with a JSON body or an image, types other sites cannot send
+  // without asking first (blocks cross-site request forgery).
   app.use("/api/*", async (c, next) => {
     if (!isLoopbackHost(c.req.header("host") ?? new URL(c.req.url).host)) {
       return c.json({ error: "Forbidden host." }, 403);
@@ -90,7 +107,9 @@ export function createApp({ github, client, store, previewer }: AppDeps) {
       const origin = c.req.header("origin");
       if (origin && !isLoopbackOrigin(origin)) return c.json({ error: "Forbidden origin." }, 403);
       const type = c.req.header("content-type") ?? "";
-      if (c.req.method !== "DELETE" && !type.startsWith("application/json")) {
+      if (c.req.method === "POST" && c.req.path.endsWith("/images")) {
+        if (!isImageType(type)) return c.json({ error: UNSUPPORTED_IMAGE }, 415);
+      } else if (c.req.method !== "DELETE" && !type.startsWith("application/json")) {
         return c.json({ error: "Expected application/json." }, 415);
       }
     }
@@ -205,10 +224,46 @@ export function createApp({ github, client, store, previewer }: AppDeps) {
     return c.body(null, 204);
   });
 
+  app.post(
+    "/api/repos/:owner/:repo/pulls/:number/images",
+    bodyLimit({
+      maxSize: MAX_IMAGE_BYTES,
+      onError: (c) => c.json({ error: IMAGE_TOO_LARGE }, 413),
+    }),
+    async (c) => {
+      const pr = pullKey(c);
+      const type = c.req.header("content-type") ?? "";
+      if (!isImageType(type)) throw new HttpError(415, UNSUPPORTED_IMAGE);
+      const bytes = new Uint8Array(await c.req.arrayBuffer());
+      if (bytes.length === 0) throw new HttpError(400, "The image is empty.");
+      // Better to hear now than on submit that GitHub will not take the image.
+      await imageRepositoryId(client, pr);
+
+      const { drafts, reviewBody } = await store.get(pr);
+      const texts = [reviewBody, ...drafts.map((draft) => draft.body)].join("\n");
+      await images.prune(pr, {
+        keep: new Set(findLocalImages(texts).map((image) => image.name)),
+        before: new Date(Date.now() - ABANDONED_IMAGE_MS),
+      });
+      const path = localImagePath(pr, await images.add(pr, type, bytes));
+      return c.json({ path } satisfies PasteImageResponse, 201);
+    },
+  );
+
+  app.get("/api/repos/:owner/:repo/pulls/:number/images/:name", async (c) => {
+    const image = await images.get(pullKey(c), c.req.param("name"));
+    if (!image) throw new HttpError(404, "Image not found.");
+    return c.body(image.bytes, 200, {
+      "content-type": image.type,
+      "x-content-type-options": "nosniff",
+      "cache-control": "private, max-age=31536000, immutable",
+    });
+  });
+
   app.post("/api/repos/:owner/:repo/pulls/:number/submit", async (c) => {
     const pr = pullKey(c);
     const { event, body } = unwrap(parseSubmit(await readJson(c)));
-    return c.json(await submitReview({ client, store, pr, event, body }));
+    return c.json(await submitReview({ client, store, images, pr, event, body }));
   });
 
   app.get("/api/preview", async (c) => {

@@ -14,10 +14,15 @@ export class GitHubError extends Error {
 
 export interface RestOptions {
   method?: string;
+  /** Sent as JSON. */
   body?: unknown;
+  /** Sent as is, instead of `body`. */
+  bytes?: Uint8Array<ArrayBuffer>;
   accept?: string;
   /** Safe to resend after a network failure. Defaults to true for GET. */
   idempotent?: boolean;
+  /** Overrides the client's timeout, for requests that take long to send. */
+  timeoutMs?: number;
 }
 
 export interface GitHubClient {
@@ -61,10 +66,13 @@ export function createGitHubClient({
     if (options.body !== undefined) {
       headers["content-type"] = "application/json";
       init.body = JSON.stringify(options.body);
+    } else if (options.bytes) {
+      headers["content-type"] = "application/octet-stream";
+      init.body = options.bytes;
     }
     let response: Response;
     try {
-      response = await fetchWithTimeout(url, init);
+      response = await fetchWithTimeout(url, init, options.timeoutMs ?? timeoutMs);
     } catch (error) {
       // Connections to GitHub occasionally stall or reset; resend only what is safe to repeat.
       const idempotent = options.idempotent ?? method === "GET";
@@ -86,11 +94,11 @@ export function createGitHubClient({
     return response;
   }
 
-  async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  async function fetchWithTimeout(url: string, init: RequestInit, ms: number): Promise<Response> {
     const controller = new AbortController();
     const timer = setTimeout(
-      () => controller.abort(new Error(`GitHub request timed out after ${timeoutMs}ms: ${url}`)),
-      timeoutMs,
+      () => controller.abort(new Error(`GitHub request timed out after ${ms}ms: ${url}`)),
+      ms,
     );
     try {
       return await fetch(url, { ...init, signal: controller.signal });

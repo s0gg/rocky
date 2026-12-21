@@ -7,6 +7,7 @@ import { Button } from "../../components/ui.tsx";
 import { cx } from "../../lib/cx.ts";
 import { commentLocation } from "../../lib/format.ts";
 import { DraftCard } from "./comments/DraftCard.tsx";
+import { usePasteImages } from "./comments/usePasteImages.ts";
 import { EMPTY_STATE, usePullContext } from "./PullContext.tsx";
 
 const EVENTS: Array<{ value: ReviewEvent; label: string; help: string }> = [
@@ -66,6 +67,7 @@ function SubmitDialogBody() {
 
   const onBodyChange = (value: string) => {
     setBody(value);
+    latestBody.current = value;
     pendingBody.current = value;
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
@@ -73,6 +75,14 @@ function SubmitDialogBody() {
       saveBodyNow(value);
     }, 500);
   };
+
+  const summary = useRef<HTMLTextAreaElement>(null);
+  const latestBody = useRef(body);
+  const paste = usePasteImages({
+    pr,
+    textarea: summary,
+    setValue: (update) => onBodyChange(update(latestBody.current)),
+  });
 
   const threadById = new Map(pull.threads.map((t) => [t.id, t]));
   const describe = (draft: Draft): string => {
@@ -142,13 +152,20 @@ function SubmitDialogBody() {
           <section>
             <h3 className="mb-2 text-xs font-semibold text-fg-muted">Summary</h3>
             <textarea
+              ref={summary}
               value={body}
               onChange={(e) => onBodyChange(e.target.value)}
               rows={4}
               placeholder="Leave a comment on the whole review (optional)"
               className="w-full rounded-md border border-border bg-canvas p-2 text-sm focus:border-accent focus:outline-none"
               onKeyDown={(e) => e.stopPropagation()}
+              onPaste={paste.onPaste}
             />
+            {paste.error && (
+              <p role="alert" className="mt-1 text-xs text-danger">
+                {paste.error}
+              </p>
+            )}
           </section>
           <section className="space-y-1">
             {EVENTS.map((option) => {
@@ -227,7 +244,11 @@ function SubmitDialogBody() {
           <Dialog.Close asChild>
             <Button>Close</Button>
           </Dialog.Close>
-          <Button variant="primary" onClick={onSubmit} disabled={submit.isPending}>
+          <Button
+            variant="primary"
+            onClick={onSubmit}
+            disabled={submit.isPending || paste.isPending}
+          >
             {submit.isPending ? "Submitting…" : "Submit review"}
           </Button>
         </div>

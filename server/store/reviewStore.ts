@@ -35,6 +35,15 @@ function assertSegment(value: string) {
   }
 }
 
+/** `dir/owner/repo/number`, refusing names that would lead out of `dir`. */
+export function pullDir(dir: string, pr: PullKey): string {
+  assertSegment(pr.owner);
+  assertSegment(pr.repo);
+  if (!Number.isInteger(pr.number) || pr.number <= 0)
+    throw new Error(`Invalid PR number: ${pr.number}`);
+  return join(dir, pr.owner, pr.repo, String(pr.number));
+}
+
 /** Persists per-PR review state as JSON files under `dir/owner/repo/number.json`. */
 export function createReviewStore({
   dir,
@@ -47,13 +56,7 @@ export function createReviewStore({
 }): ReviewStore {
   const locks = new Map<string, Promise<unknown>>();
 
-  const fileFor = (pr: PullKey) => {
-    assertSegment(pr.owner);
-    assertSegment(pr.repo);
-    if (!Number.isInteger(pr.number) || pr.number <= 0)
-      throw new Error(`Invalid PR number: ${pr.number}`);
-    return join(dir, pr.owner, pr.repo, `${pr.number}.json`);
-  };
+  const fileFor = (pr: PullKey) => `${pullDir(dir, pr)}.json`;
 
   async function read(file: string): Promise<ReviewState> {
     try {

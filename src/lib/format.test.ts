@@ -78,6 +78,11 @@ describe("absoluteGitHubUrl", () => {
     );
   });
 
+  it("keeps the path of pasted images, which this app serves", () => {
+    const path = "/api/repos/acme/app/pulls/7/images/11111111-1111-4111-8111-111111111111.png";
+    expect(absoluteGitHubUrl(path)).toBe(path);
+  });
+
   it("keeps absolute, protocol-relative, fragment and other links", () => {
     for (const href of [
       "https://github.com/acme/app/pull/1",

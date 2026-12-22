@@ -79,3 +79,11 @@ export function scopeLabel(scope: DiffScope, commits: CommitRef[]): string {
   if (scope.from === scope.to) return `Commit ${scope.from + 1}/${commits.length}`;
   return `Commits ${scope.from + 1}–${scope.to + 1}/${commits.length}`;
 }
+
+/** Oids of the commits a diff from `base` (exclusive) to `head` (inclusive) is made of. */
+export function commitsInDiff(commits: CommitRef[], base: string, head: string): string[] {
+  const to = commits.findIndex((c) => c.oid === head);
+  const from = commits.findIndex((c) => c.oid === base);
+  if (to === -1 || from > to) return [];
+  return commits.slice(from + 1, to + 1).map((c) => c.oid);
+}

@@ -307,17 +307,40 @@ export interface ReviewState {
   viewedUnits: Record<string, string>;
   /** Commit oid -> ISO time it was marked viewed. */
   viewedCommits: Record<string, string>;
+  /**
+   * Commit oid -> ISO time it was last marked not viewed. Hunks marked viewed
+   * before then, in a view that includes the commit, no longer count.
+   */
+  unviewedCommits: Record<string, string>;
+  /**
+   * The change a commit made to a file (see `changeKey`) -> its own mark, which
+   * takes the place of the commit's. Links viewed commits and viewed files.
+   */
+  viewedChanges: Record<string, ChangeMark>;
   drafts: Draft[];
   /** Summary text for the review that will be submitted. */
   reviewBody: string;
 }
 
-export type ViewedKind = "unit" | "commit";
-
-export interface SetViewedRequest {
-  kind: ViewedKind;
-  ids: string[];
+export interface ChangeMark {
   viewed: boolean;
+  /** ISO time it was marked. */
+  at: string;
+}
+
+interface Marks {
+  viewed?: string[];
+  unviewed?: string[];
+}
+
+/** Viewed marks to change together, at one moment. */
+export interface ViewedUpdate {
+  /** Review-unit ids. */
+  units?: Marks;
+  /** Commit oids. */
+  commits?: Marks;
+  /** Change keys; `cleared` ones fall back to their commit's mark. */
+  changes?: Marks & { cleared?: string[] };
 }
 
 export type ReviewEvent = "COMMENT" | "APPROVE" | "REQUEST_CHANGES";

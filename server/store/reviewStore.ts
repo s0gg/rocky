@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { Draft, DraftInput, ReviewState, SetViewedRequest } from "../../shared/types.ts";
+import type { Draft, DraftInput, ReviewState, ViewedUpdate } from "../../shared/types.ts";
+import { applyViewedUpdate } from "../../shared/viewed.ts";
 
 export interface PullKey {
   owner: string;
@@ -11,7 +12,7 @@ export interface PullKey {
 
 export interface ReviewStore {
   get(pr: PullKey): Promise<ReviewState>;
-  setViewed(pr: PullKey, request: SetViewedRequest): Promise<ReviewState>;
+  updateViewed(pr: PullKey, update: ViewedUpdate): Promise<ReviewState>;
   addDraft(pr: PullKey, input: DraftInput): Promise<Draft>;
   updateDraft(pr: PullKey, id: string, patch: { body: string }): Promise<Draft | null>;
   deleteDraft(pr: PullKey, id: string): Promise<void>;
@@ -23,6 +24,8 @@ export interface ReviewStore {
 const emptyState = (): ReviewState => ({
   viewedUnits: {},
   viewedCommits: {},
+  unviewedCommits: {},
+  viewedChanges: {},
   drafts: [],
   reviewBody: "",
 });
@@ -100,15 +103,11 @@ export function createReviewStore({
       return read(file);
     },
 
-    setViewed(pr, { kind, ids, viewed }) {
+    updateViewed(pr, changes) {
       return update(pr, (state) => {
-        const target = kind === "unit" ? state.viewedUnits : state.viewedCommits;
-        const at = now().toISOString();
-        for (const id of ids) {
-          if (viewed) target[id] = at;
-          else delete target[id];
-        }
-        return state;
+        const next = applyViewedUpdate(state, changes, now().toISOString());
+        Object.assign(state, next);
+        return next;
       });
     },
 

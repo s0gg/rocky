@@ -21,6 +21,8 @@ export function usePullContext(): PullContextValue {
 export const EMPTY_STATE: ReviewState = {
   viewedUnits: {},
   viewedCommits: {},
+  unviewedCommits: {},
+  viewedChanges: {},
   drafts: [],
   reviewBody: "",
 };

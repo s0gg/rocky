@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
-import { commentSupport, parseScope, scopeLabel, scopeRequest, scopeToSearch } from "./scope.ts";
+import {
+  commentSupport,
+  commitsInDiff,
+  parseScope,
+  scopeLabel,
+  scopeRequest,
+  scopeToSearch,
+} from "./scope.ts";
 
 const commits = [
   { oid: "c1", parents: ["base"] },
@@ -123,5 +130,17 @@ describe("scopeLabel", () => {
     expect(scopeLabel({ kind: "all" }, commits)).toBe("All commits (4)");
     expect(scopeLabel({ kind: "range", from: 1, to: 1 }, commits)).toBe("Commit 2/4");
     expect(scopeLabel({ kind: "range", from: 0, to: 2 }, commits)).toBe("Commits 1–3/4");
+  });
+});
+
+describe("commitsInDiff", () => {
+  it("finds the commits a diff covers", () => {
+    expect(commitsInDiff(commits, "main-tip", "c4")).toEqual(["c1", "c2", "c3", "c4"]);
+    expect(commitsInDiff(commits, "base", "c1")).toEqual(["c1"]);
+    expect(commitsInDiff(commits, "c1", "c3")).toEqual(["c2", "c3"]);
+  });
+
+  it("finds none when the head is not a commit of the pull request", () => {
+    expect(commitsInDiff(commits, "base", "elsewhere")).toEqual([]);
   });
 });

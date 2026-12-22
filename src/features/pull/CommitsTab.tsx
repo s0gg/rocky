@@ -1,21 +1,24 @@
 import { FileDiffIcon } from "@primer/octicons-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { useSetViewed } from "../../api/hooks.ts";
+import { useUpdateViewed } from "../../api/hooks.ts";
 import { ChecksBadge } from "../../components/ChecksBadge.tsx";
 import { Avatar, Button, Checkbox, DiffStat, RelativeTime, Spinner } from "../../components/ui.tsx";
 import { cx } from "../../lib/cx.ts";
 import { shortOid } from "../../lib/format.ts";
 import { scopeToSearch } from "../../lib/scope.ts";
-import { usePullContext } from "./PullContext.tsx";
+import { planCommits } from "../../lib/viewedSync.ts";
+import { EMPTY_STATE, usePullContext } from "./PullContext.tsx";
 
 /**
  * Commit list with per-commit "viewed" checks and range selection: click a row
  * to anchor it, Shift-click another to select the range in between.
  */
 export function CommitsTab() {
-  const { pr, commits, state } = usePullContext();
-  const setViewed = useSetViewed(pr);
+  const { pr, commits, state = EMPTY_STATE } = usePullContext();
+  const updateViewed = useUpdateViewed(pr);
+  const setViewed = (oids: string[], viewed: boolean) =>
+    updateViewed.mutate(planCommits(state, oids, viewed));
   const navigate = useNavigate();
   const [anchor, setAnchor] = useState<number | null>(null);
   const [selection, setSelection] = useState<[number, number] | null>(null);
@@ -31,7 +34,7 @@ export function CommitsTab() {
     );
     return search ? `${base}?${search}` : base;
   };
-  const viewedCount = commits.filter((c) => state?.viewedCommits[c.oid]).length;
+  const viewedCount = commits.filter((c) => state.viewedCommits[c.oid]).length;
 
   const onRowClick = (index: number, shift: boolean) => {
     if (shift && anchor !== null) {
@@ -71,11 +74,10 @@ export function CommitsTab() {
               <Button
                 size="sm"
                 onClick={() =>
-                  setViewed.mutate({
-                    kind: "commit",
-                    ids: commits.slice(selection[0], selection[1] + 1).map((c) => c.oid),
-                    viewed: true,
-                  })
+                  setViewed(
+                    commits.slice(selection[0], selection[1] + 1).map((c) => c.oid),
+                    true,
+                  )
                 }
               >
                 Mark selection as viewed
@@ -85,7 +87,7 @@ export function CommitsTab() {
         </div>
         <ol className="overflow-hidden rounded-md border border-border">
           {commits.map((commit, index) => {
-            const viewed = Boolean(state?.viewedCommits[commit.oid]);
+            const viewed = Boolean(state.viewedCommits[commit.oid]);
             const selected = selection && index >= selection[0] && index <= selection[1];
             return (
               <li
@@ -98,9 +100,7 @@ export function CommitsTab() {
               >
                 <Checkbox
                   checked={viewed}
-                  onChange={(checked) =>
-                    setViewed.mutate({ kind: "commit", ids: [commit.oid], viewed: checked })
-                  }
+                  onChange={(checked) => setViewed([commit.oid], checked)}
                   title="Viewed"
                 />
                 <span className="w-6 text-right text-xs text-fg-muted">{index + 1}</span>

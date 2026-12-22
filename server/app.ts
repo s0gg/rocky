@@ -30,7 +30,7 @@ import {
   parseBodyField,
   parseDraftInput,
   parseReactRequest,
-  parseSetViewed,
+  parseViewedUpdate,
   parseSubmit,
   type Parsed,
 } from "./validate.ts";
@@ -201,7 +201,7 @@ export function createApp({ github, client, store, attachments, previewer }: App
 
   app.put("/api/repos/:owner/:repo/pulls/:number/state/viewed", async (c) => {
     const pr = pullKey(c);
-    return c.json(await store.setViewed(pr, unwrap(parseSetViewed(await readJson(c)))));
+    return c.json(await store.updateViewed(pr, unwrap(parseViewedUpdate(await readJson(c)))));
   });
 
   app.put("/api/repos/:owner/:repo/pulls/:number/state/review-body", async (c) => {

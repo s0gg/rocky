@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
@@ -26,22 +26,40 @@ describe("review store", () => {
     await expect(store.get(PR)).resolves.toEqual({
       viewedUnits: {},
       viewedCommits: {},
+      unviewedCommits: {},
+      viewedChanges: {},
       drafts: [],
       reviewBody: "",
     });
   });
 
-  it("marks and unmarks units and commits as viewed", async () => {
-    await store.setViewed(PR, { kind: "unit", ids: ["u1", "u2"], viewed: true });
-    await store.setViewed(PR, { kind: "commit", ids: ["c1"], viewed: true });
-    await store.setViewed(PR, { kind: "unit", ids: ["u1"], viewed: false });
+  it("marks and unmarks units, commits and changes as viewed", async () => {
+    const at = "2026-01-01T00:00:00.000Z";
+    await store.updateViewed(PR, { units: { viewed: ["u1", "u2"] } });
+    await store.updateViewed(PR, {
+      units: { unviewed: ["u1"] },
+      commits: { viewed: ["c1"], unviewed: ["c2"] },
+      changes: { viewed: ["c1:a.ts"] },
+    });
     const state = await store.get(PR);
-    expect(state.viewedUnits).toEqual({ u2: "2026-01-01T00:00:00.000Z" });
-    expect(state.viewedCommits).toEqual({ c1: "2026-01-01T00:00:00.000Z" });
+    expect(state.viewedUnits).toEqual({ u2: at });
+    expect(state.viewedCommits).toEqual({ c1: at });
+    expect(state.unviewedCommits).toEqual({ c2: at });
+    expect(state.viewedChanges).toEqual({ "c1:a.ts": { viewed: true, at } });
+  });
+
+  it("reads state saved before changes were tracked", async () => {
+    await mkdir(join(dir, "acme", "app"), { recursive: true });
+    const old = { viewedUnits: { u1: "t" }, viewedCommits: {}, drafts: [], reviewBody: "" };
+    await writeFile(join(dir, "acme", "app", "7.json"), JSON.stringify(old));
+    const state = await store.get(PR);
+    expect(state.viewedChanges).toEqual({});
+    expect(state.unviewedCommits).toEqual({});
+    expect(state.viewedUnits).toEqual({ u1: "t" });
   });
 
   it("persists state to a JSON file per PR", async () => {
-    await store.setViewed(PR, { kind: "unit", ids: ["u1"], viewed: true });
+    await store.updateViewed(PR, { units: { viewed: ["u1"] } });
     const raw = JSON.parse(await readFile(join(dir, "acme", "app", "7.json"), "utf8"));
     expect(raw.viewedUnits).toHaveProperty("u1");
     const reopened = createReviewStore({ dir });
@@ -49,7 +67,7 @@ describe("review store", () => {
   });
 
   it("keeps PRs separate", async () => {
-    await store.setViewed(PR, { kind: "unit", ids: ["u1"], viewed: true });
+    await store.updateViewed(PR, { units: { viewed: ["u1"] } });
     expect((await store.get({ ...PR, number: 8 })).viewedUnits).toEqual({});
   });
 
@@ -98,7 +116,7 @@ describe("review store", () => {
   it("serializes concurrent writes without losing updates", async () => {
     await Promise.all(
       Array.from({ length: 20 }, (_, i) =>
-        store.setViewed(PR, { kind: "unit", ids: [`u${i}`], viewed: true }),
+        store.updateViewed(PR, { units: { viewed: [`u${i}`] } }),
       ),
     );
     expect(Object.keys((await store.get(PR)).viewedUnits)).toHaveLength(20);

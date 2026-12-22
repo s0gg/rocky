@@ -15,7 +15,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type Ref } from "react";
 import { useSearchParams } from "react-router";
 import type { CommitInfo, ReviewThread, ThreadDraft } from "../../../../shared/types.ts";
-import { useFiles, useSetViewed } from "../../../api/hooks.ts";
+import { useFileCommits, useFiles, useUpdateViewed } from "../../../api/hooks.ts";
 import { Button, EmptyState, ErrorMessage, Kbd, Spinner } from "../../../components/ui.tsx";
 import {
   locateThread,
@@ -32,12 +32,20 @@ import {
 import { buildReviewModel, nextUnit, totalProgress } from "../../../lib/reviewModel.ts";
 import {
   commentSupport,
+  commitsInDiff,
   parseScope,
   scopeRequest,
   scopeToSearch,
   type DiffScope,
 } from "../../../lib/scope.ts";
 import { useStoredState } from "../../../lib/useStoredState.ts";
+import {
+  planCommits,
+  planSync,
+  planUnits,
+  shownViewed,
+  type SyncContext,
+} from "../../../lib/viewedSync.ts";
 import { EMPTY_STATE, usePullContext } from "../PullContext.tsx";
 import { CommitInfoPanel } from "./CommitInfoPanel.tsx";
 import { DiffList, type ComposerTarget, type DiffListController } from "./DiffList.tsx";
@@ -62,7 +70,8 @@ export function FilesTab() {
 }
 
 function FilesView({ commits }: { commits: CommitInfo[] }) {
-  const { pr, pull, state = EMPTY_STATE } = usePullContext();
+  const { pr, pull, state: savedState } = usePullContext();
+  const state = savedState ?? EMPTY_STATE;
   const [params, setParams] = useSearchParams();
   const scope = useMemo(() => parseScope(params, commits), [params, commits]);
   const request = useMemo(
@@ -71,7 +80,31 @@ function FilesView({ commits }: { commits: CommitInfo[] }) {
   );
   const files = useFiles(pr, request);
   const review = useMemo(() => buildReviewModel(files.data?.files ?? []), [files.data]);
-  const viewed = state.viewedUnits;
+  const fileCommits = useFileCommits(pr, true);
+  // The commits of the diff on screen, which may still be the previous scope's.
+  const sync = useMemo<SyncContext>(
+    () => ({
+      scope: files.data ? commitsInDiff(commits, files.data.base, files.data.head) : [],
+      fileCommits: fileCommits.data?.files ?? null,
+      truncated: files.data?.truncated,
+    }),
+    [commits, files.data, fileCommits.data],
+  );
+  const viewed = useMemo(() => shownViewed(review, state, sync), [review, state, sync]);
+  const updateViewed = useUpdateViewed(pr);
+
+  // Files viewed in other views (they share hunks) mark their commits once seen here.
+  const synced = useRef<string | null>(null);
+  const { mutate: saveViewed, isPending: savingViewed } = updateViewed;
+  const settled = savedState && files.data && !files.isPlaceholderData && !savingViewed;
+  useEffect(() => {
+    if (!settled) return;
+    const update = planSync(review, state, sync);
+    const key = update && JSON.stringify(update);
+    if (!update || key === synced.current) return;
+    synced.current = key;
+    saveViewed(update);
+  }, [settled, review, state, sync, saveViewed]);
   const comments = useMemo(() => commentSupport(scope, commits), [scope, commits]);
   const focusMode = params.get("view") === "focus";
 
@@ -89,7 +122,6 @@ function FilesView({ commits }: { commits: CommitInfo[] }) {
   /** Path of a thread that was linked to but is not part of the shown changes. */
   const [unplacedThreadPath, setUnplacedThreadPath] = useState<string | null>(null);
   const viewer = useRef<CodeViewHandle<ReviewAnnotation, undefined>>(null);
-  const setViewedMutation = useSetViewed(pr);
 
   const threadsByPath = useMemo(() => {
     const map = new Map<string, ReviewThread[]>();
@@ -162,7 +194,7 @@ function FilesView({ commits }: { commits: CommitInfo[] }) {
 
   const setUnitsViewed = useCallback(
     (ids: string[], value: boolean) => {
-      if (ids.length) setViewedMutation.mutate({ kind: "unit", ids, viewed: value });
+      if (ids.length) updateViewed.mutate(planUnits(review, state, sync, ids, value));
       // Clear manual overrides so the default (collapse when viewed) applies.
       setHunkOpen((m) => {
         if (!ids.some((id) => m.has(id))) return m;
@@ -171,7 +203,7 @@ function FilesView({ commits }: { commits: CommitInfo[] }) {
         return next;
       });
     },
-    [setViewedMutation],
+    [updateViewed, review, state, sync],
   );
 
   const [scrollRequest, setScrollRequest] = useState<ScrollRequest | null>(null);
@@ -365,11 +397,13 @@ function FilesView({ commits }: { commits: CommitInfo[] }) {
             size="sm"
             variant={scopeCommitsViewed ? "invisible" : "default"}
             onClick={() =>
-              setViewedMutation.mutate({
-                kind: "commit",
-                ids: scopeCommits.map((c) => c.oid),
-                viewed: !scopeCommitsViewed,
-              })
+              updateViewed.mutate(
+                planCommits(
+                  state,
+                  scopeCommits.map((c) => c.oid),
+                  !scopeCommitsViewed,
+                ),
+              )
             }
             title="Mark the commits in view as viewed"
           >

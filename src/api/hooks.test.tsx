@@ -3,8 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import type { PullDetail, ReactionGroup, ReactResponse } from "../../shared/types.ts";
-import { keys, useReact } from "./hooks.ts";
+import type { PullDetail, ReactionGroup, ReactResponse, ReviewState } from "../../shared/types.ts";
+import { keys, useReact, useUpdateViewed } from "./hooks.ts";
 import { apiSend } from "./http.ts";
 
 vi.mock("./http.ts", async (importOriginal) => ({
@@ -99,5 +99,44 @@ describe("useReact", () => {
     // The last answer wins: by then someone else had reacted too.
     act(() => resolvers[1]!({ reactions: [heart(1, false)] }));
     await waitFor(() => expect(reactions()).toEqual([heart(1, false)]));
+  });
+});
+
+describe("useUpdateViewed", () => {
+  const before: ReviewState = {
+    viewedUnits: { u1: "2026-01-01T00:00:00.000Z" },
+    viewedCommits: {},
+    unviewedCommits: {},
+    viewedChanges: {},
+    drafts: [],
+    reviewBody: "",
+  };
+  function setupViewed() {
+    const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    client.setQueryData(keys.state(pr), before);
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(() => useUpdateViewed(pr), { wrapper });
+    const state = () => client.getQueryData<ReviewState>(keys.state(pr))!;
+    return { result, state };
+  }
+  const update = { units: { unviewed: ["u1"] }, commits: { viewed: ["c1"] } };
+
+  it("shows the marks at once and sends them together", async () => {
+    vi.mocked(apiSend).mockReturnValue(new Promise(() => {}));
+    const { result, state } = setupViewed();
+    act(() => result.current.mutate(update));
+    await waitFor(() => expect(Object.keys(state().viewedCommits)).toEqual(["c1"]));
+    expect(state().viewedUnits).toEqual({});
+    expect(apiSend).toHaveBeenCalledWith("PUT", "/api/repos/acme/app/pulls/1/state/viewed", update);
+  });
+
+  it("puts the marks back when saving fails", async () => {
+    vi.mocked(apiSend).mockRejectedValue(new Error("offline"));
+    const { result, state } = setupViewed();
+    act(() => result.current.mutate(update));
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(state()).toEqual(before);
   });
 });

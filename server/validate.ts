@@ -5,7 +5,7 @@ import {
   type ReactionContent,
   type ReactRequest,
   type ReviewEvent,
-  type SetViewedRequest,
+  type ViewedUpdate,
 } from "../shared/types.ts";
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -67,17 +67,33 @@ export function parseDraftInput(input: unknown): Parsed<DraftInput> {
   }
 }
 
-export function parseSetViewed(input: unknown): Parsed<SetViewedRequest> {
-  if (!isRecord(input)) return fail("Expected an object.");
-  if (input.kind !== "unit" && input.kind !== "commit") return fail("kind must be unit or commit.");
-  if (!Array.isArray(input.ids) || !input.ids.every((id) => typeof id === "string")) {
-    return fail("ids must be a list of strings.");
+const isStringList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+/** Marks of one kind: only the given lists, each of strings. */
+function parseMarks(input: unknown, lists: readonly string[]): string | null {
+  if (input === undefined) return null;
+  if (!isRecord(input)) return "Expected an object of lists.";
+  for (const [key, value] of Object.entries(input)) {
+    if (!lists.includes(key)) return `Unknown list: ${key}.`;
+    if (!isStringList(value)) return `${key} must be a list of strings.`;
   }
-  if (typeof input.viewed !== "boolean") return fail("viewed must be a boolean.");
-  return {
-    ok: true,
-    value: { kind: input.kind, ids: input.ids as string[], viewed: input.viewed },
+  return null;
+}
+
+export function parseViewedUpdate(input: unknown): Parsed<ViewedUpdate> {
+  if (!isRecord(input) || Array.isArray(input)) return fail("Expected an object.");
+  const allowed: Record<string, readonly string[]> = {
+    units: ["viewed", "unviewed"],
+    commits: ["viewed", "unviewed"],
+    changes: ["viewed", "unviewed", "cleared"],
   };
+  for (const [key, value] of Object.entries(input)) {
+    if (!Object.hasOwn(allowed, key)) return fail(`Unknown field: ${key}.`);
+    const problem = parseMarks(value, allowed[key]!);
+    if (problem) return fail(`${key}: ${problem}`);
+  }
+  return { ok: true, value: input as ViewedUpdate };
 }
 
 const EVENTS: readonly ReviewEvent[] = ["COMMENT", "APPROVE", "REQUEST_CHANGES"];

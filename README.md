@@ -44,7 +44,9 @@ The server binds to `127.0.0.1` only.
   is kept in the browser). Folders you collapsed stay collapsed.
 - **Focus mode** (**Focus**, `f`): shows unviewed hunks one at a time so you can go through them in order.
 - **Commit ranges**: show the changes of a single commit, the first n commits, or any contiguous range.
-  Commits can be marked **Viewed** as well.
+  Commits can be marked **Viewed** as well, and they stay in step with files: a file shows as viewed once
+  every commit in the view that changed it is, and a commit becomes viewed once every file it changed has
+  been viewed, in any view. Marking either one as not viewed unmarks the other.
   While the view is limited to commits, a panel below the toolbar shows their messages, authors, dates and
   sizes. For a single commit it shows the full message, and `‹` / `›` step to the previous or next commit.
   For a range it lists each commit's headline; open a message per row or with **Expand all**. URLs and
@@ -108,7 +110,8 @@ Use the `+` next to a line number to write a comment (drag across line numbers f
 - GitHub API cache: `$XDG_CACHE_HOME/rocky` (default `~/.cache/rocky`; override with `ROCKY_CACHE_DIR`)
 
 A hunk's viewed state is stored under an ID computed from the hunk's changes, so it survives force pushes
-and moved lines as long as the change itself is the same.
+and moved lines as long as the change itself is the same. A commit's viewed state is stored under its
+SHA, so it does not survive a force push that rewrites the commit.
 
 ## Limitations
 

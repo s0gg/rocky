@@ -194,21 +194,24 @@ describe("app", () => {
   it("manages viewed state", async () => {
     const res = await request(
       "/api/repos/acme/app/pulls/7/state/viewed",
-      json("PUT", { kind: "unit", ids: ["u1"], viewed: true }),
+      json("PUT", { units: { viewed: ["u1"] }, changes: { viewed: ["c1:a.ts"] } }),
     );
     expect(res.status).toBe(200);
     const state = (await (
       await request("/api/repos/acme/app/pulls/7/state")
     ).json()) as ReviewState;
     expect(Object.keys(state.viewedUnits)).toEqual(["u1"]);
-    expect(
-      (
-        await request(
-          "/api/repos/acme/app/pulls/7/state/viewed",
-          json("PUT", { kind: "bad", ids: [], viewed: true }),
-        )
-      ).status,
-    ).toBe(400);
+    expect(Object.keys(state.viewedChanges)).toEqual(["c1:a.ts"]);
+    for (const bad of [
+      { kind: "unit", ids: [], viewed: true },
+      { units: { viewed: "u1" } },
+      { commits: { viewed: [1] } },
+      { changes: { removed: ["k"] } },
+      [],
+    ]) {
+      const res = await request("/api/repos/acme/app/pulls/7/state/viewed", json("PUT", bad));
+      expect(res.status, JSON.stringify(bad)).toBe(400);
+    }
   });
 
   it("creates, edits and deletes drafts", async () => {

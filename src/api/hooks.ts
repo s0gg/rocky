@@ -17,10 +17,11 @@ import type {
   ReactorsResponse,
   ReactResponse,
   ReviewState,
-  SetViewedRequest,
   SubmitReviewRequest,
   SubmitReviewResponse,
+  ViewedUpdate,
 } from "../../shared/types.ts";
+import { applyViewedUpdate } from "../../shared/viewed.ts";
 import { wholeFile } from "../lib/patch.ts";
 import { findReactions, toggleReaction, updateReactions } from "../lib/reactions.ts";
 import type { ScopeRequest } from "../lib/scope.ts";
@@ -112,27 +113,22 @@ export function useReviewState(pr: PullRef) {
   });
 }
 
-export function useSetViewed(pr: PullRef) {
+/** Changes viewed marks of hunks, commits and changes at once, showing them before they are saved. */
+export function useUpdateViewed(pr: PullRef) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (request: SetViewedRequest) =>
-      apiSend<ReviewState>("PUT", `${pullPath(pr)}/state/viewed`, request),
-    onMutate: async (request) => {
+    mutationFn: (update: ViewedUpdate) =>
+      apiSend<ReviewState>("PUT", `${pullPath(pr)}/state/viewed`, update),
+    onMutate: async (update) => {
       await client.cancelQueries({ queryKey: keys.state(pr) });
       const previous = client.getQueryData<ReviewState>(keys.state(pr));
       if (previous) {
-        const field = request.kind === "unit" ? "viewedUnits" : "viewedCommits";
-        const next = { ...previous[field] };
-        const at = new Date().toISOString();
-        for (const id of request.ids) {
-          if (request.viewed) next[id] = at;
-          else delete next[id];
-        }
-        client.setQueryData<ReviewState>(keys.state(pr), { ...previous, [field]: next });
+        const next = applyViewedUpdate(previous, update, new Date().toISOString());
+        client.setQueryData<ReviewState>(keys.state(pr), next);
       }
       return { previous };
     },
-    onError: (_error, _request, context) => {
+    onError: (_error, _update, context) => {
       if (context?.previous) client.setQueryData(keys.state(pr), context.previous);
     },
     onSuccess: (state) => client.setQueryData(keys.state(pr), state),

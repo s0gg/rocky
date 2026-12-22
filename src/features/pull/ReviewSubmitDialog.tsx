@@ -7,7 +7,7 @@ import { Button } from "../../components/ui.tsx";
 import { cx } from "../../lib/cx.ts";
 import { commentLocation } from "../../lib/format.ts";
 import { DraftCard } from "./comments/DraftCard.tsx";
-import { usePasteImages } from "./comments/usePasteImages.ts";
+import { usePasteAttachments } from "./comments/usePasteAttachments.ts";
 import { EMPTY_STATE, usePullContext } from "./PullContext.tsx";
 
 const EVENTS: Array<{ value: ReviewEvent; label: string; help: string }> = [
@@ -78,7 +78,7 @@ function SubmitDialogBody() {
 
   const summary = useRef<HTMLTextAreaElement>(null);
   const latestBody = useRef(body);
-  const paste = usePasteImages({
+  const paste = usePasteAttachments({
     pr,
     textarea: summary,
     setValue: (update) => onBodyChange(update(latestBody.current)),

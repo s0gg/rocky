@@ -4,7 +4,7 @@ import type { PullRef } from "../../../api/http.ts";
 import { Markdown } from "../../../components/Markdown.tsx";
 import { Button, Kbd, Spinner } from "../../../components/ui.tsx";
 import { cx } from "../../../lib/cx.ts";
-import { usePasteImages } from "./usePasteImages.ts";
+import { usePasteAttachments } from "./usePasteAttachments.ts";
 
 /**
  * Markdown textarea with a GitHub-rendered preview. Saving stores a local draft;
@@ -36,7 +36,7 @@ export function Composer({
   const [tab, setTab] = useState<"write" | "preview">("write");
   const textarea = useRef<HTMLTextAreaElement>(null);
   const render = useRenderMarkdown(pr);
-  const paste = usePasteImages({ pr, textarea, setValue });
+  const paste = usePasteAttachments({ pr, textarea, setValue });
   const canSubmit = value.trim() !== "" && !busy && !paste.isPending;
 
   useEffect(() => {

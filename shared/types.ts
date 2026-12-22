@@ -392,7 +392,7 @@ export interface ApiError {
 }
 
 /** An image pasted into a comment, stored locally until the review is submitted. */
-export interface PasteImageResponse {
+export interface PasteAttachmentResponse {
   /** Path in this app's API, for use in Markdown. */
   path: string;
 }

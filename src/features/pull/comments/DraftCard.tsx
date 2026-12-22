@@ -1,6 +1,6 @@
 import { NoteIcon, PencilIcon, TrashIcon } from "@primer/octicons-react";
 import { useState, type ReactNode } from "react";
-import { isLocalImagePath } from "../../../../shared/images.ts";
+import { isLocalAttachmentPath } from "../../../../shared/attachments.ts";
 import type { Draft } from "../../../../shared/types.ts";
 import { useDeleteDraft, useUpdateDraft } from "../../../api/hooks.ts";
 import { Button } from "../../../components/ui.tsx";
@@ -13,7 +13,7 @@ function withPastedImages(body: string): ReactNode[] {
   let end = 0;
   for (const match of body.matchAll(/!\[([^\]]*)\]\(([^)\s]+)\)/g)) {
     const [markdown, alt, path] = match;
-    if (!isLocalImagePath(path!)) continue;
+    if (!isLocalAttachmentPath(path!)) continue;
     pieces.push(
       body.slice(end, match.index),
       <img

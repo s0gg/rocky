@@ -6,7 +6,7 @@ import { createGitHubService } from "./github/service.ts";
 import { createGhTokenProvider } from "./github/token.ts";
 import { createPreviewer } from "./preview.ts";
 import { createDiskCache } from "./store/cache.ts";
-import { createImageStore } from "./store/imageStore.ts";
+import { createAttachmentStore } from "./store/attachmentStore.ts";
 import { createReviewStore } from "./store/reviewStore.ts";
 
 export function dataDir(): string {
@@ -28,10 +28,10 @@ export function createDeps(): AppDeps {
   const client = createGitHubClient({ tokenProvider: createGhTokenProvider() });
   const github = createGitHubService({ client, cache: createDiskCache({ dir: cacheDir() }) });
   const store = createReviewStore({ dir: join(dataDir(), "reviews") });
-  const images = createImageStore({ dir: join(dataDir(), "images") });
+  const attachments = createAttachmentStore({ dir: join(dataDir(), "images") });
   const previewer = createPreviewer({
     client,
     fileContents: (repo, ref, path) => github.fileContents(repo, ref, path),
   });
-  return { github, client, store, images, previewer };
+  return { github, client, store, attachments, previewer };
 }

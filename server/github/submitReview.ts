@@ -1,4 +1,4 @@
-import { findLocalImages } from "../../shared/images.ts";
+import { findLocalAttachments } from "../../shared/attachments.ts";
 import type {
   CommentDraft,
   Draft,
@@ -8,10 +8,10 @@ import type {
   SubmitReviewResponse,
   ThreadDraft,
 } from "../../shared/types.ts";
-import type { ImageStore } from "../store/imageStore.ts";
+import type { AttachmentStore } from "../store/attachmentStore.ts";
 import type { PullKey, ReviewStore } from "../store/reviewStore.ts";
 import type { GitHubClient } from "./client.ts";
-import { publishImages } from "./images.ts";
+import { publishAttachments } from "./attachments.ts";
 import {
   ADD_COMMENT_MUTATION,
   ADD_REVIEW_MUTATION,
@@ -55,13 +55,18 @@ interface Submission {
  * The images pasted into them are uploaded first; when one fails, nothing is posted.
  */
 export async function submitReview({
-  images,
+  attachments,
   ...submission
-}: Submission & { images: ImageStore }): Promise<SubmitReviewResponse> {
+}: Submission & { attachments: AttachmentStore }): Promise<SubmitReviewResponse> {
   const { client, store, pr, body } = submission;
   const { drafts } = await store.get(pr);
   const texts = [{ id: null, body }, ...drafts];
-  const uploads = await publishImages({ client, images, pr, texts: texts.map((t) => t.body) });
+  const uploads = await publishAttachments({
+    client,
+    attachments,
+    pr,
+    texts: texts.map((t) => t.body),
+  });
 
   const failures = texts.flatMap((text): SubmitFailure[] => {
     const message = uploads.errorIn(text.body);
@@ -78,16 +83,16 @@ export async function submitReview({
   // An image is only kept for as long as something unposted refers to it.
   const left = await store.get(pr);
   const unposted = [left.reviewBody, response.ok ? "" : body, ...left.drafts.map((d) => d.body)];
-  const needed = new Set(imageNames(unposted));
-  await images.remove(
+  const needed = new Set(attachmentNames(unposted));
+  await attachments.remove(
     pr,
-    imageNames(texts.map((t) => t.body)).filter((name) => !needed.has(name)),
+    attachmentNames(texts.map((t) => t.body)).filter((name) => !needed.has(name)),
   );
   return response;
 }
 
-const imageNames = (texts: string[]) =>
-  findLocalImages(texts.join("\n")).map((image) => image.name);
+const attachmentNames = (texts: string[]) =>
+  findLocalAttachments(texts.join("\n")).map((attachment) => attachment.name);
 
 /**
  * Line comments and replies are attached to the viewer's pending review (created

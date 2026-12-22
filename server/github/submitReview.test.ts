@@ -2,8 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { localImagePath } from "../../shared/images.ts";
-import { createImageStore, type ImageStore } from "../store/imageStore.ts";
+import { localAttachmentPath } from "../../shared/attachments.ts";
+import { createAttachmentStore, type AttachmentStore } from "../store/attachmentStore.ts";
 import { createReviewStore, type ReviewStore } from "../store/reviewStore.ts";
 import { GitHubError } from "./client.ts";
 import { submitReview } from "./submitReview.ts";
@@ -33,13 +33,13 @@ const defaultHandlers = {
 describe("submitReview", () => {
   let dir: string;
   let store: ReviewStore;
-  let images: ImageStore;
+  let attachments: AttachmentStore;
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "rocky-submit-"));
     let n = 0;
     store = createReviewStore({ dir: join(dir, "reviews"), newId: () => `d${++n}` });
-    images = createImageStore({ dir: join(dir, "images") });
+    attachments = createAttachmentStore({ dir: join(dir, "images") });
   });
 
   afterEach(async () => {
@@ -64,7 +64,7 @@ describe("submitReview", () => {
     const result = await submitReview({
       client,
       store,
-      images,
+      attachments,
       pr: PR,
       event: "APPROVE",
       body: "summary",
@@ -125,7 +125,7 @@ describe("submitReview", () => {
     const { client, graphqlCalls } = createFakeClient({
       graphql: { ...defaultHandlers, PendingReview: pendingReview("REV_existing") },
     });
-    await submitReview({ client, store, images, pr: PR, event: "COMMENT", body: "" });
+    await submitReview({ client, store, attachments, pr: PR, event: "COMMENT", body: "" });
     expect(graphqlCalls.map((c) => c.operation)).toEqual([
       "PendingReview",
       "AddThread",
@@ -156,7 +156,7 @@ describe("submitReview", () => {
       body: "file",
     });
     const { client, graphqlCalls } = createFakeClient({ graphql: defaultHandlers });
-    await submitReview({ client, store, images, pr: PR, event: "COMMENT", body: "" });
+    await submitReview({ client, store, attachments, pr: PR, event: "COMMENT", body: "" });
     const threads = graphqlCalls
       .filter((c) => c.operation === "AddThread")
       .map((c) => c.variables.input);
@@ -208,7 +208,7 @@ describe("submitReview", () => {
     const result = await submitReview({
       client,
       store,
-      images,
+      attachments,
       pr: PR,
       event: "COMMENT",
       body: "",
@@ -227,7 +227,7 @@ describe("submitReview", () => {
     const result = await submitReview({
       client,
       store,
-      images,
+      attachments,
       pr: PR,
       event: "COMMENT",
       body: "",
@@ -241,7 +241,7 @@ describe("submitReview", () => {
     const result = await submitReview({
       client,
       store,
-      images,
+      attachments,
       pr: PR,
       event: "APPROVE",
       body: "",
@@ -259,7 +259,7 @@ describe("submitReview", () => {
     const result = await submitReview({
       client,
       store,
-      images,
+      attachments,
       pr: PR,
       event: "COMMENT",
       body: "  ",
@@ -281,7 +281,7 @@ describe("submitReview", () => {
     const result = await submitReview({
       client,
       store,
-      images,
+      attachments,
       pr: PR,
       event: "REQUEST_CHANGES",
       body: "keep me",
@@ -295,8 +295,8 @@ describe("submitReview", () => {
 
   describe("with pasted images", () => {
     const addImage = (...bytes: number[]) =>
-      images.add(PR, "image/png", new Uint8Array(bytes.length ? bytes : [1]));
-    const markdown = (name: string) => `![image](${localImagePath(PR, name)})`;
+      attachments.add(PR, "image/png", new Uint8Array(bytes.length ? bytes : [1]));
+    const markdown = (name: string) => `![image](${localAttachmentPath(PR, name)})`;
     const handlers = {
       ...defaultHandlers,
       ImageRepository: () => ({ repository: { databaseId: 42, viewerPermission: "WRITE" } }),
@@ -319,7 +319,7 @@ describe("submitReview", () => {
       const result = await submitReview({
         client,
         store,
-        images,
+        attachments,
         pr: PR,
         event: "COMMENT",
         body: `summary ${markdown(b)}`,
@@ -335,8 +335,8 @@ describe("submitReview", () => {
       expect(input("AddComment")).toMatchObject({
         body: "![image](https://up/2)![image](https://up/1)",
       });
-      await expect(images.get(PR, a)).resolves.toBeNull();
-      await expect(images.get(PR, b)).resolves.toBeNull();
+      await expect(attachments.get(PR, a)).resolves.toBeNull();
+      await expect(attachments.get(PR, b)).resolves.toBeNull();
     });
 
     it("posts nothing when an image cannot be uploaded", async () => {
@@ -352,7 +352,7 @@ describe("submitReview", () => {
       const result = await submitReview({
         client,
         store,
-        images,
+        attachments,
         pr: PR,
         event: "APPROVE",
         body: "",
@@ -365,11 +365,11 @@ describe("submitReview", () => {
       });
       expect(graphqlCalls.map((c) => c.operation)).toEqual(["ImageRepository"]);
       expect((await store.get(PR)).drafts).toHaveLength(2);
-      await expect(images.get(PR, name)).resolves.not.toBeNull();
+      await expect(attachments.get(PR, name)).resolves.not.toBeNull();
     });
 
     it("reports an image that is not stored for this pull request", async () => {
-      const elsewhere = localImagePath(
+      const elsewhere = localAttachmentPath(
         { ...PR, number: 8 },
         "11111111-1111-4111-8111-111111111111.png",
       );
@@ -377,7 +377,7 @@ describe("submitReview", () => {
       const result = await submitReview({
         client,
         store,
-        images,
+        attachments,
         pr: PR,
         event: "COMMENT",
         body: `![image](${elsewhere})`,
@@ -403,10 +403,11 @@ describe("submitReview", () => {
         },
         rest: uploads(),
       });
-      const submit = () => submitReview({ client, store, images, pr: PR, event: "COMMENT", body });
+      const submit = () =>
+        submitReview({ client, store, attachments, pr: PR, event: "COMMENT", body });
 
       expect((await submit()).ok).toBe(false);
-      await expect(images.get(PR, name)).resolves.not.toBeNull();
+      await expect(attachments.get(PR, name)).resolves.not.toBeNull();
       failing = false;
       expect((await submit()).ok).toBe(true);
 
@@ -433,13 +434,13 @@ describe("submitReview", () => {
       const result = await submitReview({
         client,
         store,
-        images,
+        attachments,
         pr: PR,
         event: "COMMENT",
         body: "",
       });
       expect(result.submittedDraftIds).toEqual(["d1"]);
-      await expect(images.get(PR, name)).resolves.not.toBeNull();
+      await expect(attachments.get(PR, name)).resolves.not.toBeNull();
     });
   });
 });

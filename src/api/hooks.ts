@@ -9,7 +9,7 @@ import type {
   FileCommitsResponse,
   FilesResponse,
   LinkPreview,
-  PasteImageResponse,
+  PasteAttachmentResponse,
   PullDetail,
   ReactionContent,
   ReactionGroup,
@@ -269,8 +269,8 @@ export function useLinkPreview(url: string | null) {
 }
 
 /** Stores an image on this machine; it is uploaded to GitHub with the review. */
-export function pasteImage(pr: PullRef, image: File) {
-  return apiUpload<PasteImageResponse>(`${pullPath(pr)}/images`, image);
+export function pasteAttachment(pr: PullRef, file: File) {
+  return apiUpload<PasteAttachmentResponse>(`${pullPath(pr)}/images`, file);
 }
 
 function fetchFileContents(

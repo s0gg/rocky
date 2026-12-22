@@ -2,11 +2,11 @@
 import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import { useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { MAX_IMAGE_BYTES } from "../../../../shared/images.ts";
-import { pasteImage } from "../../../api/hooks.ts";
-import { usePasteImages } from "./usePasteImages.ts";
+import { MAX_IMAGE_BYTES } from "../../../../shared/attachments.ts";
+import { pasteAttachment } from "../../../api/hooks.ts";
+import { usePasteAttachments } from "./usePasteAttachments.ts";
 
-vi.mock("../../../api/hooks.ts", () => ({ pasteImage: vi.fn() }));
+vi.mock("../../../api/hooks.ts", () => ({ pasteAttachment: vi.fn() }));
 
 const PR = { owner: "acme", repo: "app", number: 7 };
 
@@ -14,7 +14,7 @@ function Field({ initial = "" }: { initial?: string }) {
   const [value, setValue] = useState(initial);
   const [shown, setShown] = useState(true);
   const textarea = useRef<HTMLTextAreaElement>(null);
-  const paste = usePasteImages({ pr: PR, textarea, setValue });
+  const paste = usePasteAttachments({ pr: PR, textarea, setValue });
   return (
     <>
       {shown && (
@@ -59,7 +59,7 @@ const settle = (fn: () => void) =>
 
 beforeEach(() => {
   uploads = [];
-  vi.mocked(pasteImage).mockImplementation(
+  vi.mocked(pasteAttachment).mockImplementation(
     () =>
       new Promise((resolve, reject) => {
         uploads.push({ resolve: (path) => resolve({ path }), reject });
@@ -69,17 +69,17 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  vi.mocked(pasteImage).mockReset();
+  vi.mocked(pasteAttachment).mockReset();
 });
 
-describe("usePasteImages", () => {
+describe("usePasteAttachments", () => {
   it("stores a pasted image and refers to it at the cursor", async () => {
     render(<Field initial="before after" />);
     area().setSelectionRange(7, 7);
     const image = file();
 
     expect(paste([image])).toBe(true);
-    expect(pasteImage).toHaveBeenCalledWith(PR, image);
+    expect(pasteAttachment).toHaveBeenCalledWith(PR, image);
     expect(value()).toMatch(/^before !\[Saving image… \d+\]\(\)after$/);
     expect(screen.queryByText("Pending")).not.toBeNull();
 
@@ -141,7 +141,7 @@ describe("usePasteImages", () => {
     expect(screen.getByRole("alert").textContent).toMatch(/PNG, JPEG, GIF and WebP/);
     paste([file("image/png", MAX_IMAGE_BYTES + 1)]);
     expect(screen.getByRole("alert").textContent).toMatch(/10 MB/);
-    expect(pasteImage).not.toHaveBeenCalled();
+    expect(pasteAttachment).not.toHaveBeenCalled();
     expect(value()).toBe("");
   });
 
@@ -149,18 +149,18 @@ describe("usePasteImages", () => {
     render(<Field />);
     expect(paste([], { "text/plain": "hello" })).toBe(false);
     expect(paste([file("application/pdf")])).toBe(false);
-    expect(pasteImage).not.toHaveBeenCalled();
+    expect(pasteAttachment).not.toHaveBeenCalled();
   });
 
   it("prefers formatted text over its picture (cells copied from a spreadsheet)", () => {
     render(<Field />);
     expect(paste([file()], { "text/plain": "1\t2", "text/html": "<table></table>" })).toBe(false);
-    expect(pasteImage).not.toHaveBeenCalled();
+    expect(pasteAttachment).not.toHaveBeenCalled();
   });
 
   it("takes an image copied from a web page, which comes with HTML only", () => {
     render(<Field />);
     expect(paste([file()], { "text/html": '<img src="x">' })).toBe(true);
-    expect(pasteImage).toHaveBeenCalledOnce();
+    expect(pasteAttachment).toHaveBeenCalledOnce();
   });
 });

@@ -6,8 +6,8 @@ import type { DashboardResponse, PullSummary, ReviewState } from "../shared/type
 import { createApp, type AppDeps } from "./app.ts";
 import { GitHubError } from "./github/client.ts";
 import { createFakeClient } from "./github/testing.ts";
-import { localImagePath, MAX_IMAGE_BYTES } from "../shared/images.ts";
-import { createImageStore, type ImageStore } from "./store/imageStore.ts";
+import { localAttachmentPath, MAX_IMAGE_BYTES } from "../shared/attachments.ts";
+import { createAttachmentStore, type AttachmentStore } from "./store/attachmentStore.ts";
 import { createReviewStore, type ReviewStore } from "./store/reviewStore.ts";
 
 const BASE = "http://127.0.0.1:4747";
@@ -46,7 +46,7 @@ function summary(number: number): PullSummary {
 describe("app", () => {
   let dir: string;
   let store: ReviewStore;
-  let images: ImageStore;
+  let attachments: AttachmentStore;
   let viewerPermission: string;
   let github: Record<string, ReturnType<typeof vi.fn>>;
   let app: ReturnType<typeof createApp>;
@@ -63,7 +63,7 @@ describe("app", () => {
     dir = await mkdtemp(join(tmpdir(), "rocky-app-"));
     let n = 0;
     store = createReviewStore({ dir: join(dir, "reviews"), newId: () => `d${++n}` });
-    images = createImageStore({ dir: join(dir, "images") });
+    attachments = createAttachmentStore({ dir: join(dir, "images") });
     viewerPermission = "WRITE";
     github = {
       viewer: vi.fn(async () => ({ login: "me", avatarUrl: "a" })),
@@ -91,7 +91,7 @@ describe("app", () => {
         },
       }).client,
       store,
-      images,
+      attachments,
       previewer: previewer as unknown as AppDeps["previewer"],
     };
     app = createApp(deps);
@@ -327,7 +327,7 @@ describe("app", () => {
     });
 
     it("answers 404 for an unknown image", async () => {
-      const path = localImagePath(PR, "11111111-1111-4111-8111-111111111111.png");
+      const path = localAttachmentPath(PR, "11111111-1111-4111-8111-111111111111.png");
       expect((await request(path)).status).toBe(404);
     });
 
@@ -358,10 +358,10 @@ describe("app", () => {
     });
 
     it("cleans up abandoned images but keeps those in drafts and the summary", async () => {
-      const add = () => images.add(PR, "image/png", new Uint8Array([1]));
+      const add = () => attachments.add(PR, "image/png", new Uint8Array([1]));
       const [inDraft, inSummary, abandoned] = [await add(), await add(), await add()];
-      await store.addDraft(PR, { kind: "comment", body: localImagePath(PR, inDraft) });
-      await store.setReviewBody(PR, localImagePath(PR, inSummary));
+      await store.addDraft(PR, { kind: "comment", body: localAttachmentPath(PR, inDraft) });
+      await store.setReviewBody(PR, localAttachmentPath(PR, inSummary));
       const old = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
       for (const name of [inDraft, inSummary, abandoned]) {
         await utimes(join(dir, "images/acme/app/7", name), old, old);
@@ -369,9 +369,9 @@ describe("app", () => {
 
       await upload("image/png", new Uint8Array([1]));
 
-      await expect(images.get(PR, inDraft)).resolves.not.toBeNull();
-      await expect(images.get(PR, inSummary)).resolves.not.toBeNull();
-      await expect(images.get(PR, abandoned)).resolves.toBeNull();
+      await expect(attachments.get(PR, inDraft)).resolves.not.toBeNull();
+      await expect(attachments.get(PR, inSummary)).resolves.not.toBeNull();
+      await expect(attachments.get(PR, abandoned)).resolves.toBeNull();
     });
   });
 

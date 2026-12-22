@@ -2,25 +2,25 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import {
-  findLocalImages,
+  findLocalAttachments,
   IMAGE_TOO_LARGE,
-  isImageType,
-  localImagePath,
+  isAttachmentType,
+  localAttachmentPath,
   MAX_IMAGE_BYTES,
-  UNSUPPORTED_IMAGE,
-} from "../shared/images.ts";
+  UNSUPPORTED_ATTACHMENT,
+} from "../shared/attachments.ts";
 import {
   DASHBOARD_TABS,
   type DashboardTab,
   type LinkPreview,
-  type PasteImageResponse,
+  type PasteAttachmentResponse,
   type ReactResponse,
 } from "../shared/types.ts";
 import { GitHubError, type GitHubClient } from "./github/client.ts";
-import { imageRepositoryId } from "./github/images.ts";
+import { uploadRepositoryId } from "./github/attachments.ts";
 import type { GitHubService } from "./github/service.ts";
 import { submitReview } from "./github/submitReview.ts";
-import type { ImageStore } from "./store/imageStore.ts";
+import type { AttachmentStore } from "./store/attachmentStore.ts";
 import type { PullKey, ReviewStore } from "./store/reviewStore.ts";
 import {
   parseBodyField,
@@ -35,7 +35,7 @@ export interface AppDeps {
   github: GitHubService;
   client: GitHubClient;
   store: ReviewStore;
-  images: ImageStore;
+  attachments: AttachmentStore;
   previewer: { preview(url: string): Promise<LinkPreview> };
 }
 
@@ -92,7 +92,7 @@ async function readJson(c: Context): Promise<unknown> {
   }
 }
 
-export function createApp({ github, client, store, images, previewer }: AppDeps) {
+export function createApp({ github, client, store, attachments, previewer }: AppDeps) {
   const app = new Hono();
 
   // The server holds a GitHub token, so only answer requests addressed to a
@@ -108,7 +108,7 @@ export function createApp({ github, client, store, images, previewer }: AppDeps)
       if (origin && !isLoopbackOrigin(origin)) return c.json({ error: "Forbidden origin." }, 403);
       const type = c.req.header("content-type") ?? "";
       if (c.req.method === "POST" && c.req.path.endsWith("/images")) {
-        if (!isImageType(type)) return c.json({ error: UNSUPPORTED_IMAGE }, 415);
+        if (!isAttachmentType(type)) return c.json({ error: UNSUPPORTED_ATTACHMENT }, 415);
       } else if (c.req.method !== "DELETE" && !type.startsWith("application/json")) {
         return c.json({ error: "Expected application/json." }, 415);
       }
@@ -233,25 +233,25 @@ export function createApp({ github, client, store, images, previewer }: AppDeps)
     async (c) => {
       const pr = pullKey(c);
       const type = c.req.header("content-type") ?? "";
-      if (!isImageType(type)) throw new HttpError(415, UNSUPPORTED_IMAGE);
+      if (!isAttachmentType(type)) throw new HttpError(415, UNSUPPORTED_ATTACHMENT);
       const bytes = new Uint8Array(await c.req.arrayBuffer());
       if (bytes.length === 0) throw new HttpError(400, "The image is empty.");
       // Better to hear now than on submit that GitHub will not take the image.
-      await imageRepositoryId(client, pr);
+      await uploadRepositoryId(client, pr);
 
       const { drafts, reviewBody } = await store.get(pr);
       const texts = [reviewBody, ...drafts.map((draft) => draft.body)].join("\n");
-      await images.prune(pr, {
-        keep: new Set(findLocalImages(texts).map((image) => image.name)),
+      await attachments.prune(pr, {
+        keep: new Set(findLocalAttachments(texts).map((attachment) => attachment.name)),
         before: new Date(Date.now() - ABANDONED_IMAGE_MS),
       });
-      const path = localImagePath(pr, await images.add(pr, type, bytes));
-      return c.json({ path } satisfies PasteImageResponse, 201);
+      const path = localAttachmentPath(pr, await attachments.add(pr, type, bytes));
+      return c.json({ path } satisfies PasteAttachmentResponse, 201);
     },
   );
 
   app.get("/api/repos/:owner/:repo/pulls/:number/images/:name", async (c) => {
-    const image = await images.get(pullKey(c), c.req.param("name"));
+    const image = await attachments.get(pullKey(c), c.req.param("name"));
     if (!image) throw new HttpError(404, "Image not found.");
     return c.body(image.bytes, 200, {
       "content-type": image.type,
@@ -263,7 +263,7 @@ export function createApp({ github, client, store, images, previewer }: AppDeps)
   app.post("/api/repos/:owner/:repo/pulls/:number/submit", async (c) => {
     const pr = pullKey(c);
     const { event, body } = unwrap(parseSubmit(await readJson(c)));
-    return c.json(await submitReview({ client, store, images, pr, event, body }));
+    return c.json(await submitReview({ client, store, attachments, pr, event, body }));
   });
 
   app.get("/api/preview", async (c) => {

@@ -1,4 +1,4 @@
-import { isLocalImagePath } from "../../shared/images.ts";
+import { isLocalAttachmentPath } from "../../shared/attachments.ts";
 
 export function relativeTime(iso: string | null | undefined, now: Date = new Date()): string {
   if (!iso) return "";
@@ -29,7 +29,7 @@ export function shortOid(oid: string): string {
  * github.com. Images pasted into a draft are served by this app and stay as they are.
  */
 export function absoluteGitHubUrl(href: string): string {
-  if (isLocalImagePath(href)) return href;
+  if (isLocalAttachmentPath(href)) return href;
   return href.startsWith("/") && !href.startsWith("//") ? `https://github.com${href}` : href;
 }
 

@@ -1,18 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { IMAGE_EXTENSIONS, type ImageType } from "../../shared/images.ts";
+import { IMAGE_EXTENSIONS, type AttachmentType } from "../../shared/attachments.ts";
 import { pullDir, type PullKey } from "./reviewStore.ts";
 
-export interface StoredImage {
-  type: ImageType;
+export interface StoredAttachment {
+  type: AttachmentType;
   bytes: Uint8Array<ArrayBuffer>;
 }
 
-export interface ImageStore {
+export interface AttachmentStore {
   /** Stores an image and returns its name. */
-  add(pr: PullKey, type: ImageType, bytes: Uint8Array): Promise<string>;
-  get(pr: PullKey, name: string): Promise<StoredImage | null>;
+  add(pr: PullKey, type: AttachmentType, bytes: Uint8Array): Promise<string>;
+  get(pr: PullKey, name: string): Promise<StoredAttachment | null>;
   /** Where the image was uploaded to, so that a retried submit does not upload it again. */
   uploadedUrl(pr: PullKey, name: string): Promise<string | null>;
   setUploadedUrl(pr: PullKey, name: string, url: string): Promise<void>;
@@ -23,10 +23,10 @@ export interface ImageStore {
 
 const NAME = /^[0-9a-f-]{36}\.(png|jpg|gif|webp)$/;
 const TYPES = new Map(
-  Object.entries(IMAGE_EXTENSIONS).map(([type, extension]) => [extension, type as ImageType]),
+  Object.entries(IMAGE_EXTENSIONS).map(([type, extension]) => [extension, type as AttachmentType]),
 );
 
-function typeOf(name: string): ImageType | null {
+function typeOf(name: string): AttachmentType | null {
   const extension = NAME.exec(name)?.[1];
   return (extension && TYPES.get(extension as "png")) || null;
 }
@@ -41,7 +41,7 @@ async function orNull<T>(promise: Promise<T>): Promise<T | null> {
 }
 
 /** Keeps pasted images as files under `dir/owner/repo/number/`, with their uploaded URL beside them. */
-export function createImageStore({ dir }: { dir: string }): ImageStore {
+export function createAttachmentStore({ dir }: { dir: string }): AttachmentStore {
   const urlFile = (file: string) => `${file}.url`;
 
   async function write(file: string, data: string | Uint8Array) {
@@ -50,7 +50,7 @@ export function createImageStore({ dir }: { dir: string }): ImageStore {
     await rename(tmp, file);
   }
 
-  const store: ImageStore = {
+  const store: AttachmentStore = {
     async add(pr, type, bytes) {
       const folder = pullDir(dir, pr);
       await mkdir(folder, { recursive: true });

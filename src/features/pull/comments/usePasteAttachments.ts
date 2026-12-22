@@ -1,11 +1,11 @@
 import { useState, type ClipboardEvent, type RefObject } from "react";
 import {
   IMAGE_TOO_LARGE,
-  isImageType,
+  isAttachmentType,
   MAX_IMAGE_BYTES,
-  UNSUPPORTED_IMAGE,
-} from "../../../../shared/images.ts";
-import { pasteImage } from "../../../api/hooks.ts";
+  UNSUPPORTED_ATTACHMENT,
+} from "../../../../shared/attachments.ts";
+import { pasteAttachment } from "../../../api/hooks.ts";
 import type { PullRef } from "../../../api/http.ts";
 
 let lastPlaceholder = 0;
@@ -17,7 +17,7 @@ function pastedImages({ clipboardData }: ClipboardEvent): File[] {
 }
 
 function problemWith(images: File[]): string | null {
-  if (!images.every((image) => isImageType(image.type))) return UNSUPPORTED_IMAGE;
+  if (!images.every((image) => isAttachmentType(image.type))) return UNSUPPORTED_ATTACHMENT;
   if (images.some((image) => image.size > MAX_IMAGE_BYTES)) return IMAGE_TOO_LARGE;
   return null;
 }
@@ -37,7 +37,7 @@ function replaceRange(textarea: HTMLTextAreaElement, start: number, end: number,
  * Lets images be pasted into a Markdown text field. Each is stored by the local
  * server while a placeholder marks its place in the text.
  */
-export function usePasteImages({
+export function usePasteAttachments({
   pr,
   textarea,
   setValue,
@@ -60,7 +60,7 @@ export function usePasteImages({
   const store = async (image: File, placeholder: string) => {
     setPending((n) => n + 1);
     try {
-      const { path } = await pasteImage(pr, image);
+      const { path } = await pasteAttachment(pr, image);
       replace(placeholder, `![image](${path})`);
     } catch (reason) {
       replace(placeholder, "");

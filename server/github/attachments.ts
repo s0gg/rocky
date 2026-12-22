@@ -1,10 +1,10 @@
 import {
-  findLocalImages,
+  findLocalAttachments,
   IMAGE_EXTENSIONS,
-  localImagePath,
-  replaceLocalImages,
-} from "../../shared/images.ts";
-import type { ImageStore, StoredImage } from "../store/imageStore.ts";
+  localAttachmentPath,
+  replaceLocalAttachments,
+} from "../../shared/attachments.ts";
+import type { AttachmentStore, StoredAttachment } from "../store/attachmentStore.ts";
 import type { PullKey } from "../store/reviewStore.ts";
 import { GitHubError, type GitHubClient } from "./client.ts";
 import { IMAGE_REPOSITORY_QUERY } from "./queries.ts";
@@ -18,7 +18,7 @@ const CAN_UPLOAD = ["ADMIN", "MAINTAIN", "WRITE"];
  * write to the repository, because GitHub then refuses uploads made with a token
  * (its website, which signs in differently, does not).
  */
-export async function imageRepositoryId(
+export async function uploadRepositoryId(
   client: GitHubClient,
   { owner, repo }: { owner: string; repo: string },
 ): Promise<number> {
@@ -37,10 +37,10 @@ export async function imageRepositoryId(
 }
 
 /** Uploads an image the way `gh pr comment --attach` does and returns its URL. */
-export async function uploadImage(
+export async function uploadAttachment(
   client: GitHubClient,
   repositoryId: number,
-  { type, bytes }: StoredImage,
+  { type, bytes }: StoredAttachment,
 ): Promise<string> {
   const query = new URLSearchParams({
     name: `image.${IMAGE_EXTENSIONS[type]}`,
@@ -65,18 +65,18 @@ export async function uploadImage(
 }
 
 /**
- * Uploads the pasted images that `texts` refer to, each once. The returned
- * functions tell what is wrong with a text's images and put the uploaded URLs
+ * Uploads the pasted attachments that `texts` refer to, each once. The returned
+ * functions tell what is wrong with a text's attachments and put the uploaded URLs
  * into a text.
  */
-export async function publishImages({
+export async function publishAttachments({
   client,
-  images,
+  attachments,
   pr,
   texts,
 }: {
   client: GitHubClient;
-  images: ImageStore;
+  attachments: AttachmentStore;
   pr: PullKey;
   texts: readonly string[];
 }): Promise<{ errorIn(text: string): string | null; resolve(text: string): string }> {
@@ -84,20 +84,20 @@ export async function publishImages({
   const errors = new Map<string, string>();
   let repositoryId: Promise<number> | undefined;
 
-  for (const image of findLocalImages(texts.join("\n"))) {
-    const path = localImagePath(image, image.name);
+  for (const attachment of findLocalAttachments(texts.join("\n"))) {
+    const path = localAttachmentPath(attachment, attachment.name);
     try {
-      const own = path === localImagePath(pr, image.name);
-      const stored = own ? await images.get(pr, image.name) : null;
+      const own = path === localAttachmentPath(pr, attachment.name);
+      const stored = own ? await attachments.get(pr, attachment.name) : null;
       if (!stored) {
         errors.set(path, "A pasted image is no longer available. Paste it again.");
         continue;
       }
-      let url = await images.uploadedUrl(pr, image.name);
+      let url = await attachments.uploadedUrl(pr, attachment.name);
       if (!url) {
-        repositoryId ??= imageRepositoryId(client, pr);
-        url = await uploadImage(client, await repositoryId, stored);
-        await images.setUploadedUrl(pr, image.name, url);
+        repositoryId ??= uploadRepositoryId(client, pr);
+        url = await uploadAttachment(client, await repositoryId, stored);
+        await attachments.setUploadedUrl(pr, attachment.name, url);
       }
       urls.set(path, url);
     } catch (error) {
@@ -108,12 +108,12 @@ export async function publishImages({
 
   return {
     errorIn: (text) =>
-      findLocalImages(text)
-        .map((image) => errors.get(localImagePath(image, image.name)))
+      findLocalAttachments(text)
+        .map((attachment) => errors.get(localAttachmentPath(attachment, attachment.name)))
         .find((message) => message !== undefined) ?? null,
     resolve: (text) =>
-      replaceLocalImages(text, (image) => {
-        const path = localImagePath(image, image.name);
+      replaceLocalAttachments(text, (attachment) => {
+        const path = localAttachmentPath(attachment, attachment.name);
         return urls.get(path) ?? path;
       }),
   };

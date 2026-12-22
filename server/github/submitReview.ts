@@ -1,4 +1,3 @@
-import { findLocalAttachments } from "../../shared/attachments.ts";
 import type {
   CommentDraft,
   Draft,
@@ -11,7 +10,7 @@ import type {
 import type { AttachmentStore } from "../store/attachmentStore.ts";
 import type { PullKey, ReviewStore } from "../store/reviewStore.ts";
 import type { GitHubClient } from "./client.ts";
-import { publishAttachments } from "./attachments.ts";
+import { publishAttachments, removePostedAttachments } from "./attachments.ts";
 import {
   ADD_COMMENT_MUTATION,
   ADD_REVIEW_MUTATION,
@@ -82,17 +81,14 @@ export async function submitReview({
 
   // An attachment is only kept for as long as something unposted refers to it.
   const left = await store.get(pr);
-  const unposted = [left.reviewBody, response.ok ? "" : body, ...left.drafts.map((d) => d.body)];
-  const needed = new Set(attachmentNames(unposted));
-  await attachments.remove(
+  await removePostedAttachments({
+    attachments,
     pr,
-    attachmentNames(texts.map((t) => t.body)).filter((name) => !needed.has(name)),
-  );
+    posted: texts.map((t) => t.body),
+    unposted: [left.reviewBody, response.ok ? "" : body, ...left.drafts.map((d) => d.body)],
+  });
   return response;
 }
-
-const attachmentNames = (texts: string[]) =>
-  findLocalAttachments(texts.join("\n")).map((attachment) => attachment.name);
 
 /**
  * Line comments and replies are attached to the viewer's pending review (created

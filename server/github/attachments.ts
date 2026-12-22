@@ -123,3 +123,24 @@ export async function publishAttachments({
       }),
   };
 }
+
+/** Removes the attachments that posted texts referred to, except those an unposted one still needs. */
+export async function removePostedAttachments({
+  attachments,
+  pr,
+  posted,
+  unposted,
+}: {
+  attachments: AttachmentStore;
+  pr: PullKey;
+  posted: readonly string[];
+  unposted: readonly string[];
+}): Promise<void> {
+  const names = (texts: readonly string[]) =>
+    findLocalAttachments(texts.join("\n")).map((attachment) => attachment.name);
+  const needed = new Set(names(unposted));
+  await attachments.remove(
+    pr,
+    names(posted).filter((name) => !needed.has(name)),
+  );
+}

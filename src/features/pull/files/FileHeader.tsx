@@ -8,12 +8,11 @@ import {
 import { Popover } from "radix-ui";
 import { useState } from "react";
 import type { FileStatus } from "../../../../shared/types.ts";
-import { useAddDraft } from "../../../api/hooks.ts";
 import { Checkbox, DiffStat } from "../../../components/ui.tsx";
 import { cx } from "../../../lib/cx.ts";
 import type { DiffListEntry } from "../../../lib/diffList.ts";
 import { fileProgress } from "../../../lib/reviewModel.ts";
-import { Composer } from "../comments/Composer.tsx";
+import { CommentComposer } from "../comments/CommentComposer.tsx";
 import { DraftCard } from "../comments/DraftCard.tsx";
 import { ThreadView } from "../comments/ThreadView.tsx";
 import { usePullContext } from "../PullContext.tsx";
@@ -144,7 +143,6 @@ function FileNotesPopover({
 }) {
   const { pr, pull } = usePullContext();
   const [open, setOpen] = useState(false);
-  const addDraft = useAddDraft(pr);
   const threads = (controller.threadsByPath.get(path) ?? []).filter(
     (t) => t.subjectType === "FILE",
   );
@@ -186,17 +184,18 @@ function FileNotesPopover({
             <DraftCard key={draft.id} draft={draft} />
           ))}
           {enabled ? (
-            <Composer
+            <CommentComposer
               pr={pr}
               autoFocus={threads.length === 0}
-              placeholder="Comment on the whole file (saved as a draft)"
-              busy={addDraft.isPending}
-              onSubmit={(body) =>
-                addDraft.mutate(
-                  { kind: "thread", path, subjectType: "FILE", commitOid: pull.headOid, body },
-                  { onSuccess: () => setOpen(false) },
-                )
-              }
+              placeholder="Comment on the whole file"
+              toInput={(body) => ({
+                kind: "thread",
+                path,
+                subjectType: "FILE",
+                commitOid: pull.headOid,
+                body,
+              })}
+              onDone={() => setOpen(false)}
             />
           ) : (
             <p className="text-xs text-fg-muted">

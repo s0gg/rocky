@@ -8,7 +8,6 @@ import {
 } from "@primer/octicons-react";
 import { useCallback, useImperativeHandle, useMemo, useRef, type Ref } from "react";
 import type { DiffSide, ReviewThread, ThreadDraft } from "../../../../shared/types.ts";
-import { useAddDraft } from "../../../api/hooks.ts";
 import { Checkbox } from "../../../components/ui.tsx";
 import { cx } from "../../../lib/cx.ts";
 import {
@@ -27,7 +26,7 @@ import { stableHash } from "../../../lib/hash.ts";
 import { hunkLines } from "../../../lib/patch.ts";
 import { fileProgress, type ReviewModel } from "../../../lib/reviewModel.ts";
 import type { DiffScope } from "../../../lib/scope.ts";
-import { Composer } from "../comments/Composer.tsx";
+import { CommentComposer } from "../comments/CommentComposer.tsx";
 import { DraftCard } from "../comments/DraftCard.tsx";
 import { ThreadView } from "../comments/ThreadView.tsx";
 import { usePullContext } from "../PullContext.tsx";
@@ -81,7 +80,6 @@ export function DiffList({
   viewerRef?: Ref<CodeViewHandle<ReviewAnnotation, undefined>>;
 }) {
   const { pr, pull } = usePullContext();
-  const addDraft = useAddDraft(pr);
   const { comments, threadsByPath, draftsByPath, composer } = controller;
 
   const diffFor = useMemo(() => createDiffCache(review), [review]);
@@ -259,28 +257,23 @@ export function DiffList({
               Comment on {path}:{meta.startLine ? `${meta.startLine}-${meta.line}` : meta.line}
               {meta.side === "LEFT" ? " (old)" : ""}
             </div>
-            <Composer
+            <CommentComposer
               pr={pr}
               suggestion={suggestion}
-              busy={addDraft.isPending}
               onCancel={closeComposer}
-              onSubmit={(body) =>
-                addDraft.mutate(
-                  {
-                    kind: "thread",
-                    path,
-                    subjectType: "LINE",
-                    line: meta.line,
-                    side: meta.side,
-                    ...(meta.startLine !== undefined
-                      ? { startLine: meta.startLine, startSide: meta.startSide ?? meta.side }
-                      : {}),
-                    commitOid: pull.headOid,
-                    body,
-                  },
-                  { onSuccess: closeComposer },
-                )
-              }
+              onDone={closeComposer}
+              toInput={(body) => ({
+                kind: "thread",
+                path,
+                subjectType: "LINE",
+                line: meta.line,
+                side: meta.side,
+                ...(meta.startLine !== undefined
+                  ? { startLine: meta.startLine, startSide: meta.startSide ?? meta.side }
+                  : {}),
+                commitOid: pull.headOid,
+                body,
+              })}
             />
           </div>
         );

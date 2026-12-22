@@ -140,6 +140,12 @@ query PendingReview($owner: String!, $name: String!, $number: Int!) {
   }
 }`;
 
+/** The first comment of a review thread, which REST replies are addressed to. */
+export const THREAD_FIRST_COMMENT_QUERY = `
+query ThreadFirstComment($id: ID!) {
+  node(id: $id) { ... on PullRequestReviewThread { comments(first: 1) { nodes { databaseId } } } }
+}`;
+
 export const ADD_REVIEW_MUTATION = `
 mutation AddReview($input: AddPullRequestReviewInput!) {
   addPullRequestReview(input: $input) { pullRequestReview { id } }

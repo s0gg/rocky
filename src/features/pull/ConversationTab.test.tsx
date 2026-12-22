@@ -9,6 +9,7 @@ import { EMPTY_STATE, PullContext } from "./PullContext.tsx";
 
 vi.mock("../../api/hooks.ts", () => ({
   useAddDraft: () => ({ isPending: false, mutate: vi.fn() }),
+  usePostComment: () => ({ isPending: false, mutate: vi.fn() }),
 }));
 vi.mock("../../components/Markdown.tsx", () => ({
   Markdown: ({ html }: { html: string }) => <div>{html}</div>,

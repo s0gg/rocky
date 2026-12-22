@@ -2,13 +2,13 @@ import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ReplyIcon } from "@primer
 import { useState } from "react";
 import { Link } from "react-router";
 import type { ReviewThread } from "../../../../shared/types.ts";
-import { useAddDraft, useResolveThread } from "../../../api/hooks.ts";
+import { useResolveThread } from "../../../api/hooks.ts";
 import { Markdown } from "../../../components/Markdown.tsx";
 import { Avatar, Button, RelativeTime } from "../../../components/ui.tsx";
 import { cx } from "../../../lib/cx.ts";
 import { commentLocation } from "../../../lib/format.ts";
 import { usePullContext } from "../PullContext.tsx";
-import { Composer } from "./Composer.tsx";
+import { CommentComposer } from "./CommentComposer.tsx";
 import { DraftCard } from "./DraftCard.tsx";
 import { ReactionList, ReactionPicker } from "./Reactions.tsx";
 
@@ -34,7 +34,6 @@ export function ThreadView({
   const { pr, state } = usePullContext();
   const [open, setOpen] = useState(!thread.isResolved);
   const [replying, setReplying] = useState(false);
-  const addDraft = useAddDraft(pr);
   const resolve = useResolveThread(pr);
   const replyDrafts = (state?.drafts ?? []).filter(
     (d) => d.kind === "reply" && d.threadId === thread.id,
@@ -138,17 +137,13 @@ export function ThreadView({
           ))}
           {thread.viewerCanReply &&
             (replying ? (
-              <Composer
+              <CommentComposer
                 pr={pr}
-                placeholder="Write a reply (saved as a draft)"
-                busy={addDraft.isPending}
+                placeholder="Write a reply"
+                postLabel="Reply now"
+                toInput={(body) => ({ kind: "reply", threadId: thread.id, body })}
+                onDone={() => setReplying(false)}
                 onCancel={() => setReplying(false)}
-                onSubmit={(body) =>
-                  addDraft.mutate(
-                    { kind: "reply", threadId: thread.id, body },
-                    { onSuccess: () => setReplying(false) },
-                  )
-                }
               />
             ) : (
               <button

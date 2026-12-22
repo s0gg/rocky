@@ -27,17 +27,22 @@ function withVideoPlayers(html: string): string {
 }
 
 /**
- * Markdown textarea with a GitHub-rendered preview. Saving stores a local draft;
- * nothing is sent to GitHub until the review is submitted.
+ * Markdown textarea with a GitHub-rendered preview. Saving stores a local draft,
+ * which is sent to GitHub with the review; `onPost`, when given, offers to post
+ * the text at once instead.
  */
 export function Composer({
   pr,
   initialValue = "",
   placeholder = "Leave a comment (Markdown)",
   submitLabel = "Save draft",
+  postLabel = "Add single comment",
   autoFocus = true,
   busy = false,
+  posting = false,
+  error,
   onSubmit,
+  onPost,
   onCancel,
   suggestion,
 }: {
@@ -45,9 +50,14 @@ export function Composer({
   initialValue?: string;
   placeholder?: string;
   submitLabel?: string;
+  postLabel?: string;
   autoFocus?: boolean;
   busy?: boolean;
+  posting?: boolean;
+  /** Why saving or posting failed. */
+  error?: string | null;
   onSubmit: (body: string) => void;
+  onPost?: (body: string) => void;
   onCancel?: () => void;
   /** Lines to prefill when inserting a ```suggestion block. */
   suggestion?: string;
@@ -57,7 +67,7 @@ export function Composer({
   const textarea = useRef<HTMLTextAreaElement>(null);
   const render = useRenderMarkdown(pr);
   const paste = usePasteAttachments({ pr, textarea, setValue });
-  const canSubmit = value.trim() !== "" && !busy && !paste.isPending;
+  const canSubmit = value.trim() !== "" && !busy && !posting && !paste.isPending;
 
   useEffect(() => {
     if (autoFocus) textarea.current?.focus();
@@ -142,9 +152,9 @@ export function Composer({
             )}
           </div>
         )}
-        {paste.error && (
+        {(paste.error ?? error) && (
           <p role="alert" className="mt-1 text-xs text-danger">
-            {paste.error}
+            {paste.error ?? error}
           </p>
         )}
         <div className="mt-2 flex items-center justify-end gap-2">
@@ -154,6 +164,16 @@ export function Composer({
           {onCancel && (
             <Button size="sm" onClick={onCancel}>
               Cancel
+            </Button>
+          )}
+          {onPost && (
+            <Button
+              size="sm"
+              disabled={!canSubmit}
+              title="Post to GitHub now, instead of with the review"
+              onClick={() => canSubmit && onPost(value)}
+            >
+              {posting ? "Posting…" : postLabel}
             </Button>
           )}
           <Button size="sm" variant="primary" disabled={!canSubmit} onClick={submit}>

@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { Reactable, TimelineEntry } from "../../../shared/types.ts";
-import { useAddDraft } from "../../api/hooks.ts";
 import { CheckIconFor } from "../../components/ChecksBadge.tsx";
 import { Markdown } from "../../components/Markdown.tsx";
 import { Avatar, Button, Checkbox, LabelChip, RelativeTime } from "../../components/ui.tsx";
@@ -24,7 +23,7 @@ import {
 } from "../../lib/conversation.ts";
 import { cx } from "../../lib/cx.ts";
 import { useStoredState } from "../../lib/useStoredState.ts";
-import { Composer } from "./comments/Composer.tsx";
+import { CommentComposer } from "./comments/CommentComposer.tsx";
 import { DraftCard } from "./comments/DraftCard.tsx";
 import { ReactionList, ReactionPicker } from "./comments/Reactions.tsx";
 import { ThreadView } from "./comments/ThreadView.tsx";
@@ -39,7 +38,6 @@ const REVIEW_STATE_TEXT: Record<string, { text: string; className: string }> = {
 
 export function ConversationTab() {
   const { pr, pull, state } = usePullContext();
-  const addDraft = useAddDraft(pr);
   const [composerKey, setComposerKey] = useState(0);
   const commentDrafts = (state?.drafts ?? []).filter((d) => d.kind === "comment");
   const feed = useMemo(() => buildFeed(pull.timeline, pull.threads), [pull.timeline, pull.threads]);
@@ -62,18 +60,14 @@ export function ConversationTab() {
             {commentDrafts.map((draft) => (
               <DraftCard key={draft.id} draft={draft} />
             ))}
-            <Composer
+            <CommentComposer
               key={composerKey}
               pr={pr}
               autoFocus={false}
-              placeholder="Comment on this pull request (saved as a draft and posted when you submit your review)"
-              busy={addDraft.isPending}
-              onSubmit={(body) =>
-                addDraft.mutate(
-                  { kind: "comment", body },
-                  { onSuccess: () => setComposerKey((k) => k + 1) },
-                )
-              }
+              placeholder="Comment on this pull request"
+              postLabel="Comment now"
+              toInput={(body) => ({ kind: "comment", body })}
+              onDone={() => setComposerKey((k) => k + 1)}
             />
           </section>
         </div>

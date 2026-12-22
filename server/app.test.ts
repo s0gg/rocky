@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import type { DashboardResponse, PullSummary, ReviewState } from "../shared/types.ts";
 import { createApp, type AppDeps } from "./app.ts";
 import { GitHubError } from "./github/client.ts";
-import { createFakeClient } from "./github/testing.ts";
+import { createFakeClient, type RestCall } from "./github/testing.ts";
 import { localAttachmentPath, MAX_IMAGE_BYTES, MAX_VIDEO_BYTES } from "../shared/attachments.ts";
 import { createAttachmentStore, type AttachmentStore } from "./store/attachmentStore.ts";
 import { createReviewStore, type ReviewStore } from "./store/reviewStore.ts";
@@ -48,6 +48,7 @@ describe("app", () => {
   let store: ReviewStore;
   let attachments: AttachmentStore;
   let viewerPermission: string;
+  let restCalls: RestCall[];
   let github: Record<string, ReturnType<typeof vi.fn>>;
   let app: ReturnType<typeof createApp>;
   let previewer: { preview: ReturnType<typeof vi.fn> };
@@ -83,13 +84,20 @@ describe("app", () => {
       reactors: vi.fn(async () => ({ groups: [{ content: "HEART", count: 1, logins: ["me"] }] })),
     };
     previewer = { preview: vi.fn(async (url: string) => ({ kind: "web", url })) };
+    const fake = createFakeClient({
+      graphql: {
+        ImageRepository: () => ({ repository: { databaseId: 42, viewerPermission } }),
+        ThreadFirstComment: () => ({ node: { comments: { nodes: [{ databaseId: 1 }] } } }),
+      },
+      rest: (path) => {
+        if (path.includes("/issues/7/comments")) return { html_url: "https://github.com/c/1" };
+        throw new GitHubError(422, "Validation Failed");
+      },
+    });
+    restCalls = fake.restCalls;
     const deps: AppDeps = {
       github: github as unknown as AppDeps["github"],
-      client: createFakeClient({
-        graphql: {
-          ImageRepository: () => ({ repository: { databaseId: 42, viewerPermission } }),
-        },
-      }).client,
+      client: fake.client,
       store,
       attachments,
       previewer: previewer as unknown as AppDeps["previewer"],
@@ -266,6 +274,50 @@ describe("app", () => {
       json("POST", { event: "MERGE", body: "" }),
     );
     expect(res.status).toBe(400);
+  });
+
+  describe("posting a comment at once", () => {
+    const COMMENTS = "/api/repos/acme/app/pulls/7/comments";
+
+    it("posts to GitHub and answers with the comment's address", async () => {
+      const res = await request(COMMENTS, json("POST", { kind: "comment", body: "Hi" }));
+      expect(res.status).toBe(201);
+      await expect(res.json()).resolves.toEqual({ url: "https://github.com/c/1" });
+      expect(restCalls).toEqual([
+        {
+          path: "/repos/acme/app/issues/7/comments",
+          options: { method: "POST", body: { body: "Hi" } },
+        },
+      ]);
+    });
+
+    it("checks the comment like a draft", async () => {
+      const res = await request(COMMENTS, json("POST", { kind: "comment", body: " " }));
+      expect(res.status).toBe(400);
+      expect(restCalls).toEqual([]);
+    });
+
+    it("tells why an attachment kept it from being posted", async () => {
+      const name = await attachments.add(
+        { owner: "acme", repo: "app", number: 7 },
+        "image/png",
+        new Uint8Array([1]),
+      );
+      const body = `![image](${localAttachmentPath({ owner: "acme", repo: "app", number: 7 }, name)})`;
+      const res = await request(COMMENTS, json("POST", { kind: "comment", body }));
+      expect(res.status).toBe(422);
+      await expect(res.json()).resolves.toEqual({
+        error: "Could not upload an image: Validation Failed",
+      });
+    });
+
+    it("passes on what GitHub refuses", async () => {
+      const res = await request(
+        COMMENTS,
+        json("POST", { kind: "reply", threadId: "T", body: "x" }),
+      );
+      expect(res.status).toBe(422);
+    });
   });
 
   it("resolves threads", async () => {

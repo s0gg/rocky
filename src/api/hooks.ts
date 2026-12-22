@@ -10,6 +10,7 @@ import type {
   FilesResponse,
   LinkPreview,
   PasteAttachmentResponse,
+  PostCommentResponse,
   PullDetail,
   ReactionContent,
   ReactionGroup,
@@ -150,6 +151,16 @@ export function useAddDraft(pr: PullRef) {
   return useDraftMutation(pr, (input: DraftInput) =>
     apiSend<Draft>("POST", `${pullPath(pr)}/drafts`, input),
   );
+}
+
+/** Posts a comment, reply or comment on the diff to GitHub at once, outside the review. */
+export function usePostComment(pr: PullRef) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: DraftInput) =>
+      apiSend<PostCommentResponse>("POST", `${pullPath(pr)}/comments`, input),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.pull(pr) }),
+  });
 }
 
 export function useUpdateDraft(pr: PullRef) {

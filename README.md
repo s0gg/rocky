@@ -56,6 +56,9 @@ The server binds to `127.0.0.1` only.
 - **Drafts and batch submission**: comments on lines, ranges and files, replies to threads and
   conversation comments are saved locally as drafts and posted together to GitHub with **Submit review**
   (comment / approve / request changes).
+- **Posting at once**: any of these can instead be posted to GitHub straight away, outside the review, with
+  **Add single comment**, **Reply now** or **Comment now**. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> always saves a
+  draft.
 - **Images and videos**: paste or drop an image (PNG, JPEG, GIF or WebP, up to 10 MB) or a video (MP4, MOV
   or WebM, up to 100 MB) into any comment or the review summary. It is kept on this machine with the draft and
   uploaded to GitHub when you submit the review. If one cannot be uploaded, nothing is posted. A video is put

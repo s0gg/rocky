@@ -15,11 +15,13 @@ import {
   type DashboardTab,
   type LinkPreview,
   type PasteAttachmentResponse,
+  type PostCommentResponse,
   type ReactResponse,
 } from "../shared/types.ts";
 import { GitHubError, type GitHubClient } from "./github/client.ts";
 import { uploadRepositoryId } from "./github/attachments.ts";
 import type { GitHubService } from "./github/service.ts";
+import { postComment } from "./github/postComment.ts";
 import { submitReview } from "./github/submitReview.ts";
 import { byteRange } from "./range.ts";
 import type { AttachmentStore } from "./store/attachmentStore.ts";
@@ -276,6 +278,14 @@ export function createApp({ github, client, store, attachments, previewer }: App
       ...headers,
       "content-range": `bytes ${range.start}-${range.end}/${bytes.length}`,
     });
+  });
+
+  app.post("/api/repos/:owner/:repo/pulls/:number/comments", async (c) => {
+    const pr = pullKey(c);
+    const input = unwrap(parseDraftInput(await readJson(c)));
+    const result = await postComment({ client, store, attachments, pr, input });
+    if (!result.ok) throw new HttpError(422, result.message);
+    return c.json({ url: result.url } satisfies PostCommentResponse, 201);
   });
 
   app.post("/api/repos/:owner/:repo/pulls/:number/submit", async (c) => {

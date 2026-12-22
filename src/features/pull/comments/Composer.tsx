@@ -1,10 +1,30 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { attachmentKind, isLocalAttachmentPath } from "../../../../shared/attachments.ts";
 import { useRenderMarkdown } from "../../../api/hooks.ts";
 import type { PullRef } from "../../../api/http.ts";
 import { Markdown } from "../../../components/Markdown.tsx";
 import { Button, Kbd, Spinner } from "../../../components/ui.tsx";
 import { cx } from "../../../lib/cx.ts";
 import { usePasteAttachments } from "./usePasteAttachments.ts";
+
+/**
+ * GitHub shows a video whose address is a paragraph of its own as a player, but
+ * renders the path of one that is only stored here as text.
+ */
+function withVideoPlayers(html: string): string {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  for (const paragraph of doc.querySelectorAll("p")) {
+    const path = paragraph.textContent.trim();
+    if (paragraph.children.length > 0 || !isLocalAttachmentPath(path)) continue;
+    if (attachmentKind(path) !== "video") continue;
+    const video = doc.createElement("video");
+    video.setAttribute("src", path);
+    video.setAttribute("controls", "");
+    video.setAttribute("muted", "");
+    paragraph.replaceWith(video);
+  }
+  return doc.body.innerHTML;
+}
 
 /**
  * Markdown textarea with a GitHub-rendered preview. Saving stores a local draft;
@@ -105,6 +125,8 @@ export function Composer({
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={onKeyDown}
             onPaste={paste.onPaste}
+            onDragOver={paste.onDragOver}
+            onDrop={paste.onDrop}
             placeholder={placeholder}
             rows={Math.min(14, Math.max(3, value.split("\n").length + 1))}
             className="w-full resize-y rounded border border-border bg-canvas p-2 font-sans text-sm focus:border-accent focus:outline-none"
@@ -116,7 +138,7 @@ export function Composer({
             ) : render.isError ? (
               <span className="text-danger">{render.error.message}</span>
             ) : (
-              <Markdown html={render.data?.html ?? ""} />
+              <Markdown html={withVideoPlayers(render.data?.html ?? "")} />
             )}
           </div>
         )}
@@ -127,7 +149,7 @@ export function Composer({
         )}
         <div className="mt-2 flex items-center justify-end gap-2">
           <span className="mr-auto text-xs text-fg-muted">
-            <Kbd>Ctrl</Kbd>+<Kbd>Enter</Kbd> to save · paste to add images
+            <Kbd>Ctrl</Kbd>+<Kbd>Enter</Kbd> to save · paste or drop images and videos
           </span>
           {onCancel && (
             <Button size="sm" onClick={onCancel}>

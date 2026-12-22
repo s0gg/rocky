@@ -1,6 +1,7 @@
 import {
+  ATTACHMENT_EXTENSIONS,
+  attachmentKind,
   findLocalAttachments,
-  IMAGE_EXTENSIONS,
   localAttachmentPath,
   replaceLocalAttachments,
 } from "../../shared/attachments.ts";
@@ -10,11 +11,10 @@ import { GitHubError, type GitHubClient } from "./client.ts";
 import { IMAGE_REPOSITORY_QUERY } from "./queries.ts";
 
 const UPLOAD_URL = "https://uploads.github.com/user-attachments/assets";
-const UPLOAD_TIMEOUT_MS = 120_000;
 const CAN_UPLOAD = ["ADMIN", "MAINTAIN", "WRITE"];
 
 /**
- * The ID images for a repository are uploaded under. Fails when the viewer cannot
+ * The ID attachments for a repository are uploaded under. Fails when the viewer cannot
  * write to the repository, because GitHub then refuses uploads made with a token
  * (its website, which signs in differently, does not).
  */
@@ -30,20 +30,24 @@ export async function uploadRepositoryId(
   if (viewerPermission !== null && !CAN_UPLOAD.includes(viewerPermission)) {
     throw new GitHubError(
       403,
-      `GitHub only accepts images from people with write access to ${owner}/${repo}.`,
+      `GitHub only accepts images and videos from people with write access to ${owner}/${repo}.`,
     );
   }
   return databaseId;
 }
 
-/** Uploads an image the way `gh pr comment --attach` does and returns its URL. */
+/** How long to wait for GitHub to take a file: two minutes, and a second for each 100 kB. */
+export const uploadTimeoutMs = (bytes: number): number =>
+  120_000 + Math.ceil(bytes / 100_000) * 1000;
+
+/** Uploads a file the way `gh pr comment --attach` does and returns its URL. */
 export async function uploadAttachment(
   client: GitHubClient,
   repositoryId: number,
   { type, bytes }: StoredAttachment,
 ): Promise<string> {
   const query = new URLSearchParams({
-    name: `image.${IMAGE_EXTENSIONS[type]}`,
+    name: `${attachmentKind(type)}.${ATTACHMENT_EXTENSIONS[type]}`,
     content_type: type,
     repository_id: String(repositoryId),
   });
@@ -52,7 +56,7 @@ export async function uploadAttachment(
     asset = await client.rest(`${UPLOAD_URL}?${query.toString()}`, {
       method: "POST",
       bytes,
-      timeoutMs: UPLOAD_TIMEOUT_MS,
+      timeoutMs: uploadTimeoutMs(bytes.length),
     });
   } catch (error) {
     if (error instanceof GitHubError && error.status === 404) {
@@ -60,7 +64,7 @@ export async function uploadAttachment(
     }
     throw error;
   }
-  if (!asset.url) throw new Error("GitHub returned no image URL.");
+  if (!asset.url) throw new Error("GitHub returned no URL for the file.");
   return asset.url;
 }
 
@@ -86,11 +90,12 @@ export async function publishAttachments({
 
   for (const attachment of findLocalAttachments(texts.join("\n"))) {
     const path = localAttachmentPath(attachment, attachment.name);
+    const kind = attachmentKind(attachment.name);
     try {
       const own = path === localAttachmentPath(pr, attachment.name);
       const stored = own ? await attachments.get(pr, attachment.name) : null;
       if (!stored) {
-        errors.set(path, "A pasted image is no longer available. Paste it again.");
+        errors.set(path, `A pasted ${kind} is no longer available. Add it again.`);
         continue;
       }
       let url = await attachments.uploadedUrl(pr, attachment.name);
@@ -102,7 +107,7 @@ export async function publishAttachments({
       urls.set(path, url);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      errors.set(path, `Could not upload an image: ${message}`);
+      errors.set(path, `Could not upload ${kind === "video" ? "a video" : "an image"}: ${message}`);
     }
   }
 

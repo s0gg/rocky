@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { GitHubError } from "./client.ts";
-import { uploadRepositoryId, uploadAttachment } from "./attachments.ts";
+import { uploadAttachment, uploadRepositoryId, uploadTimeoutMs } from "./attachments.ts";
 import { createFakeClient } from "./testing.ts";
 
 const REPO = { owner: "acme", repo: "app" };
@@ -40,6 +40,24 @@ describe("uploadAttachment", () => {
     expect(restCalls[0]!.options).toMatchObject({ method: "POST", bytes: image.bytes });
   });
 
+  it("sends a video with its own type and name", async () => {
+    const { client, restCalls } = createFakeClient({ rest: () => ({ url: "https://up/v" }) });
+    const video = { type: "video/quicktime" as const, bytes: new Uint8Array([1]) };
+    await expect(uploadAttachment(client, 42, video)).resolves.toBe("https://up/v");
+    expect(restCalls[0]!.path).toBe(
+      "https://uploads.github.com/user-attachments/assets?name=video.mov&content_type=video%2Fquicktime&repository_id=42",
+    );
+  });
+
+  it("gives large files more time to be sent", async () => {
+    const { client, restCalls } = createFakeClient({ rest: () => ({ url: "https://up/1" }) });
+    await uploadAttachment(client, 42, image);
+    expect(restCalls[0]!.options).toMatchObject({ timeoutMs: uploadTimeoutMs(2) });
+    expect(uploadTimeoutMs(0)).toBe(120_000);
+    // A 100 MB video still goes through at 100 kB/s.
+    expect(uploadTimeoutMs(100 * 1024 * 1024)).toBeGreaterThan(120_000 + 1_048_576);
+  });
+
   it("explains GitHub's 404 as missing write access", async () => {
     const { client } = createFakeClient();
     await expect(uploadAttachment(client, 42, image)).rejects.toThrow(/write access/);
@@ -56,6 +74,6 @@ describe("uploadAttachment", () => {
 
   it("fails when GitHub returns no URL", async () => {
     const { client } = createFakeClient({ rest: () => ({}) });
-    await expect(uploadAttachment(client, 42, image)).rejects.toThrow(/no image URL/);
+    await expect(uploadAttachment(client, 42, image)).rejects.toThrow(/no URL/);
   });
 });

@@ -268,7 +268,7 @@ export function useLinkPreview(url: string | null) {
   });
 }
 
-/** Stores an image on this machine; it is uploaded to GitHub with the review. */
+/** Stores an image or video on this machine; it is uploaded to GitHub with the review. */
 export function pasteAttachment(pr: PullRef, file: File) {
   return apiUpload<PasteAttachmentResponse>(`${pullPath(pr)}/images`, file);
 }

@@ -2,7 +2,7 @@
 import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import { useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { MAX_IMAGE_BYTES } from "../../../../shared/attachments.ts";
+import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES } from "../../../../shared/attachments.ts";
 import { pasteAttachment } from "../../../api/hooks.ts";
 import { usePasteAttachments } from "./usePasteAttachments.ts";
 
@@ -23,6 +23,8 @@ function Field({ initial = "" }: { initial?: string }) {
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onPaste={paste.onPaste}
+          onDragOver={paste.onDragOver}
+          onDrop={paste.onDrop}
         />
       )}
       <output>{value}</output>
@@ -44,6 +46,17 @@ function paste(files: File[], text: Record<string, string> = {}): boolean {
     clipboardData: { files, getData: (type: string) => text[type] ?? "" },
   });
   fireEvent(target, event);
+  return event.defaultPrevented;
+}
+
+/** Drops files (or text); returns whether the browser's own drop was prevented. */
+function drop(files: File[], types = files.length ? ["Files"] : ["text/plain"]): boolean {
+  const target = screen.getByRole("textbox");
+  const over = createEvent.dragOver(target, { dataTransfer: { files, types } });
+  fireEvent(target, over);
+  const event = createEvent.drop(target, { dataTransfer: { files, types } });
+  fireEvent(target, event);
+  expect(over.defaultPrevented).toBe(event.defaultPrevented);
   return event.defaultPrevented;
 }
 
@@ -73,6 +86,91 @@ afterEach(() => {
 });
 
 describe("usePasteAttachments", () => {
+  describe("videos", () => {
+    const video = (type = "video/mp4", size = 1) => file(type, size);
+
+    it("puts a video's path alone in its paragraph, which GitHub shows as a player", async () => {
+      render(<Field initial="before after" />);
+      area().setSelectionRange(7, 7);
+      const clip = video();
+      expect(paste([clip])).toBe(true);
+      expect(pasteAttachment).toHaveBeenCalledWith(PR, clip);
+      expect(value()).toMatch(/^before \n\n!\[Saving video… \d+\]\(\)\n\nafter$/);
+
+      await settle(() => uploads[0]!.resolve("/vid/1.mp4"));
+      expect(value()).toBe("before \n\n/vid/1.mp4\n\nafter");
+      expect(area().selectionStart).toBe("before \n\n/vid/1.mp4".length);
+    });
+
+    it.each([
+      ["", 0, "/vid/1.mp4"],
+      ["a\n\n", 3, "a\n\n/vid/1.mp4"],
+      ["a\nb", 2, "a\n\n/vid/1.mp4\n\nb"],
+      ["a\n", 2, "a\n\n/vid/1.mp4"],
+      ["\n\nb", 0, "/vid/1.mp4\n\nb"],
+    ])("adds only the blank lines that %j at %i needs", async (initial, at, expected) => {
+      render(<Field initial={initial} />);
+      area().setSelectionRange(at, at);
+      paste([video()]);
+      await settle(() => uploads[0]!.resolve("/vid/1.mp4"));
+      expect(value()).toBe(expected);
+    });
+
+    it("separates a video from the images pasted with it", async () => {
+      render(<Field />);
+      paste([file(), video("video/webm"), file()]);
+      await settle(() => {
+        uploads[0]!.resolve("/img/1.png");
+        uploads[1]!.resolve("/vid/2.webm");
+        uploads[2]!.resolve("/img/3.png");
+      });
+      expect(value()).toBe("![image](/img/1.png)\n\n/vid/2.webm\n\n![image](/img/3.png)");
+    });
+
+    it("allows videos up to 100 MB", () => {
+      render(<Field />);
+      paste([video("video/quicktime", MAX_IMAGE_BYTES + 1)]);
+      expect(pasteAttachment).toHaveBeenCalledOnce();
+      paste([video("video/mp4", MAX_VIDEO_BYTES + 1)]);
+      expect(screen.getByRole("alert").textContent).toBe("Videos can be at most 100 MB.");
+      expect(pasteAttachment).toHaveBeenCalledOnce();
+    });
+
+    it("refuses video types GitHub does not take", () => {
+      render(<Field />);
+      expect(paste([video("video/x-msvideo")])).toBe(true);
+      expect(screen.getByRole("alert").textContent).toMatch(/MP4, MOV and WebM videos/);
+      expect(pasteAttachment).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("dropping files", () => {
+    it("adds dropped images and videos like pasted ones", async () => {
+      render(<Field initial="text" />);
+      area().setSelectionRange(4, 4);
+      expect(drop([file(), file("video/mp4")])).toBe(true);
+      expect(pasteAttachment).toHaveBeenCalledTimes(2);
+      await settle(() => {
+        uploads[0]!.resolve("/img/1.png");
+        uploads[1]!.resolve("/vid/2.mp4");
+      });
+      expect(value()).toBe("text\n\n![image](/img/1.png)\n\n/vid/2.mp4");
+    });
+
+    it("tells why other files cannot be added, instead of opening them", () => {
+      render(<Field />);
+      expect(drop([file("application/pdf")])).toBe(true);
+      expect(screen.getByRole("alert").textContent).toMatch(/Only PNG/);
+      expect(pasteAttachment).not.toHaveBeenCalled();
+    });
+
+    it("leaves dropped text to the browser", () => {
+      render(<Field />);
+      expect(drop([])).toBe(false);
+      expect(pasteAttachment).not.toHaveBeenCalled();
+    });
+  });
+
   it("stores a pasted image and refers to it at the cursor", async () => {
     render(<Field initial="before after" />);
     area().setSelectionRange(7, 7);

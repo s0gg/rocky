@@ -1,29 +1,35 @@
 import { NoteIcon, PencilIcon, TrashIcon } from "@primer/octicons-react";
 import { useState, type ReactNode } from "react";
-import { isLocalAttachmentPath } from "../../../../shared/attachments.ts";
+import { attachmentKind, isLocalAttachmentPath } from "../../../../shared/attachments.ts";
 import type { Draft } from "../../../../shared/types.ts";
 import { useDeleteDraft, useUpdateDraft } from "../../../api/hooks.ts";
 import { Button } from "../../../components/ui.tsx";
 import { usePullContext } from "../PullContext.tsx";
 import { Composer } from "./Composer.tsx";
 
-/** The draft as written, except that pasted images are shown instead of their Markdown. */
-function withPastedImages(body: string): ReactNode[] {
+// An image's Markdown, or a line with nothing but a path on it (how a video is added).
+const ATTACHMENT = /!\[([^\]]*)\]\(([^)\s]+)\)|^[ \t]*(\/api\/\S+)[ \t]*$/gm;
+
+/** The draft as written, except that added images and videos are shown instead of their Markdown. */
+function withAttachments(body: string): ReactNode[] {
   const pieces: ReactNode[] = [];
   let end = 0;
-  for (const match of body.matchAll(/!\[([^\]]*)\]\(([^)\s]+)\)/g)) {
-    const [markdown, alt, path] = match;
-    if (!isLocalAttachmentPath(path!)) continue;
-    pieces.push(
-      body.slice(end, match.index),
-      <img
-        key={match.index}
-        src={path}
-        alt={alt}
-        className="my-1 block max-h-64 max-w-full rounded border border-border"
-      />,
-    );
+  for (const match of body.matchAll(ATTACHMENT)) {
+    const [markdown, alt, imagePath, linePath] = match;
+    const path = imagePath ?? linePath!;
+    const kind = isLocalAttachmentPath(path) ? attachmentKind(path) : null;
+    const className = "my-1 block max-h-64 max-w-full rounded border border-border";
+    const shown =
+      imagePath && kind === "image" ? (
+        <img key={match.index} src={path} alt={alt} className={className} />
+      ) : linePath && kind === "video" ? (
+        <video key={match.index} src={path} controls muted className={className} />
+      ) : null;
+    if (!shown) continue;
+    pieces.push(body.slice(end, match.index), shown);
     end = match.index + markdown.length;
+    // A player is a line of its own; the line break after it would add an empty line.
+    if (linePath && body[end] === "\n") end += 1;
   }
   return [...pieces, body.slice(end)];
 }
@@ -75,7 +81,7 @@ export function DraftCard({ draft, context }: { draft: Draft; context?: string }
           <TrashIcon size={14} />
         </Button>
       </div>
-      <div className="text-sm whitespace-pre-wrap">{withPastedImages(draft.body)}</div>
+      <div className="text-sm whitespace-pre-wrap">{withAttachments(draft.body)}</div>
     </div>
   );
 }

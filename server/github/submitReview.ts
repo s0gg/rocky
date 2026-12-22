@@ -52,7 +52,7 @@ interface Submission {
 /**
  * Publishes the locally stored drafts of a PR as one GitHub review.
  *
- * The images pasted into them are uploaded first; when one fails, nothing is posted.
+ * The images and videos added to them are uploaded first; when one fails, nothing is posted.
  */
 export async function submitReview({
   attachments,
@@ -80,7 +80,7 @@ export async function submitReview({
     drafts: drafts.map((draft) => ({ ...draft, body: uploads.resolve(draft.body) })),
   });
 
-  // An image is only kept for as long as something unposted refers to it.
+  // An attachment is only kept for as long as something unposted refers to it.
   const left = await store.get(pr);
   const unposted = [left.reviewBody, response.ok ? "" : body, ...left.drafts.map((d) => d.body)];
   const needed = new Set(attachmentNames(unposted));

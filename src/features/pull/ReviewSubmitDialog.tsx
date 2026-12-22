@@ -160,6 +160,8 @@ function SubmitDialogBody() {
               className="w-full rounded-md border border-border bg-canvas p-2 text-sm focus:border-accent focus:outline-none"
               onKeyDown={(e) => e.stopPropagation()}
               onPaste={paste.onPaste}
+              onDragOver={paste.onDragOver}
+              onDrop={paste.onDrop}
             />
             {paste.error && (
               <p role="alert" className="mt-1 text-xs text-danger">

@@ -145,6 +145,11 @@ body {
   max-height: 480px;
   background: #000;
 }
+/* A video added to a draft, in the preview (GitHub puts posted ones in a box). */
+.markdown-body > video {
+  margin: 0 0 0.75em;
+  border-radius: 6px;
+}
 .markdown-body details.details-reset {
   border: 1px solid var(--color-border);
   border-radius: 6px;

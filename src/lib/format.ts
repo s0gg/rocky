@@ -26,7 +26,7 @@ export function shortOid(oid: string): string {
 
 /**
  * GitHub's HTML links some things (such as the commit of a permalink embed) relative to
- * github.com. Images pasted into a draft are served by this app and stay as they are.
+ * github.com. Images and videos added to a draft are served by this app and stay as they are.
  */
 export function absoluteGitHubUrl(href: string): string {
   if (isLocalAttachmentPath(href)) return href;

@@ -28,7 +28,17 @@ describe("image store", () => {
     expect([...image!.bytes]).toEqual([1, 2, 3]);
   });
 
-  it("keeps the images of each pull request apart", async () => {
+  it("stores a video and reads it back with its type", async () => {
+    const name = await attachments.add(PR, "video/quicktime", bytes(4, 5));
+    expect(name).toMatch(/^[0-9a-f-]{36}\.mov$/);
+    const video = await attachments.get(PR, name);
+    expect(video?.type).toBe("video/quicktime");
+    expect([...video!.bytes]).toEqual([4, 5]);
+    await attachments.setUploadedUrl(PR, name, "https://up/2");
+    await expect(attachments.uploadedUrl(PR, name)).resolves.toBe("https://up/2");
+  });
+
+  it("keeps the attachments of each pull request apart", async () => {
     const name = await attachments.add(PR, "image/png", bytes(1));
     await expect(attachments.get({ ...PR, number: 8 }, name)).resolves.toBeNull();
   });

@@ -368,6 +368,65 @@ describe("submitReview", () => {
       await expect(attachments.get(PR, name)).resolves.not.toBeNull();
     });
 
+    it("uploads a video and refers to it by its bare URL, which GitHub shows as a player", async () => {
+      const name = await attachments.add(PR, "video/mp4", new Uint8Array([1]));
+      const { client, graphqlCalls, restCalls } = createFakeClient({
+        graphql: handlers,
+        rest: uploads(),
+      });
+      const body = `Steps:\n\n${localAttachmentPath(PR, name)}\n\nDone`;
+      const result = await submitReview({
+        client,
+        store,
+        attachments,
+        pr: PR,
+        event: "COMMENT",
+        body,
+      });
+      expect(result.ok).toBe(true);
+      expect(restCalls[0]!.path).toMatch(/name=video\.mp4&content_type=video%2Fmp4/);
+      expect(graphqlCalls.at(-1)!.variables.input).toMatchObject({
+        body: "Steps:\n\nhttps://up/1\n\nDone",
+      });
+    });
+
+    it("names the kind of attachment that could not be uploaded", async () => {
+      const name = await attachments.add(PR, "video/webm", new Uint8Array([1]));
+      const { client } = createFakeClient({
+        graphql: handlers,
+        rest: () => {
+          throw new GitHubError(422, "Size is too big");
+        },
+      });
+      const result = await submitReview({
+        client,
+        store,
+        attachments,
+        pr: PR,
+        event: "COMMENT",
+        body: localAttachmentPath(PR, name),
+      });
+      expect(result.failures).toEqual([
+        { draftId: null, message: "Could not upload a video: Size is too big" },
+      ]);
+    });
+
+    it("reports a video that is no longer stored", async () => {
+      const gone = localAttachmentPath(PR, "33333333-3333-4333-8333-333333333333.mp4");
+      const { client } = createFakeClient({ graphql: handlers, rest: uploads() });
+      const result = await submitReview({
+        client,
+        store,
+        attachments,
+        pr: PR,
+        event: "COMMENT",
+        body: gone,
+      });
+      expect(result.failures).toEqual([
+        { draftId: null, message: "A pasted video is no longer available. Add it again." },
+      ]);
+    });
+
     it("reports an image that is not stored for this pull request", async () => {
       const elsewhere = localAttachmentPath(
         { ...PR, number: 8 },
@@ -384,7 +443,7 @@ describe("submitReview", () => {
       });
       expect(result.ok).toBe(false);
       expect(result.failures).toEqual([
-        { draftId: null, message: expect.stringMatching(/paste it again/i) },
+        { draftId: null, message: expect.stringMatching(/add it again/i) },
       ]);
       expect(restCalls).toEqual([]);
     });

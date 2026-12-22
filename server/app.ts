@@ -2,12 +2,13 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import {
+  attachmentTooLarge,
   findLocalAttachments,
-  IMAGE_TOO_LARGE,
   isAttachmentType,
   localAttachmentPath,
-  MAX_IMAGE_BYTES,
+  maxAttachmentBytes,
   UNSUPPORTED_ATTACHMENT,
+  type AttachmentType,
 } from "../shared/attachments.ts";
 import {
   DASHBOARD_TABS,
@@ -20,6 +21,7 @@ import { GitHubError, type GitHubClient } from "./github/client.ts";
 import { uploadRepositoryId } from "./github/attachments.ts";
 import type { GitHubService } from "./github/service.ts";
 import { submitReview } from "./github/submitReview.ts";
+import { byteRange } from "./range.ts";
 import type { AttachmentStore } from "./store/attachmentStore.ts";
 import type { PullKey, ReviewStore } from "./store/reviewStore.ts";
 import {
@@ -39,8 +41,8 @@ export interface AppDeps {
   previewer: { preview(url: string): Promise<LinkPreview> };
 }
 
-/** How long an image that no draft refers to is kept; its comment may still be open. */
-const ABANDONED_IMAGE_MS = 7 * 24 * 60 * 60 * 1000;
+/** How long an attachment that no draft refers to is kept; its comment may still be open. */
+const ABANDONED_ATTACHMENT_MS = 7 * 24 * 60 * 60 * 1000;
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -97,7 +99,7 @@ export function createApp({ github, client, store, attachments, previewer }: App
 
   // The server holds a GitHub token, so only answer requests addressed to a
   // loopback host name (blocks DNS rebinding) and only accept writes from our
-  // own origin with a JSON body or an image, types other sites cannot send
+  // own origin with a JSON body or an attachment, types other sites cannot send
   // without asking first (blocks cross-site request forgery).
   app.use("/api/*", async (c, next) => {
     if (!isLoopbackHost(c.req.header("host") ?? new URL(c.req.url).host)) {
@@ -226,24 +228,28 @@ export function createApp({ github, client, store, attachments, previewer }: App
 
   app.post(
     "/api/repos/:owner/:repo/pulls/:number/images",
-    bodyLimit({
-      maxSize: MAX_IMAGE_BYTES,
-      onError: (c) => c.json({ error: IMAGE_TOO_LARGE }, 413),
-    }),
-    async (c) => {
-      const pr = pullKey(c);
+    async (c, next) => {
       const type = c.req.header("content-type") ?? "";
       if (!isAttachmentType(type)) throw new HttpError(415, UNSUPPORTED_ATTACHMENT);
+      const limit = bodyLimit({
+        maxSize: maxAttachmentBytes(type),
+        onError: (c) => c.json({ error: attachmentTooLarge(type) }, 413),
+      });
+      return limit(c, next);
+    },
+    async (c) => {
+      const pr = pullKey(c);
+      const type = c.req.header("content-type") as AttachmentType; // Checked above.
       const bytes = new Uint8Array(await c.req.arrayBuffer());
-      if (bytes.length === 0) throw new HttpError(400, "The image is empty.");
-      // Better to hear now than on submit that GitHub will not take the image.
+      if (bytes.length === 0) throw new HttpError(400, "The file is empty.");
+      // Better to hear now than on submit that GitHub will not take the file.
       await uploadRepositoryId(client, pr);
 
       const { drafts, reviewBody } = await store.get(pr);
       const texts = [reviewBody, ...drafts.map((draft) => draft.body)].join("\n");
       await attachments.prune(pr, {
         keep: new Set(findLocalAttachments(texts).map((attachment) => attachment.name)),
-        before: new Date(Date.now() - ABANDONED_IMAGE_MS),
+        before: new Date(Date.now() - ABANDONED_ATTACHMENT_MS),
       });
       const path = localAttachmentPath(pr, await attachments.add(pr, type, bytes));
       return c.json({ path } satisfies PasteAttachmentResponse, 201);
@@ -251,12 +257,24 @@ export function createApp({ github, client, store, attachments, previewer }: App
   );
 
   app.get("/api/repos/:owner/:repo/pulls/:number/images/:name", async (c) => {
-    const image = await attachments.get(pullKey(c), c.req.param("name"));
-    if (!image) throw new HttpError(404, "Image not found.");
-    return c.body(image.bytes, 200, {
-      "content-type": image.type,
+    const attachment = await attachments.get(pullKey(c), c.req.param("name"));
+    if (!attachment) throw new HttpError(404, "Attachment not found.");
+    const { bytes, type } = attachment;
+    const headers = {
+      "content-type": type,
       "x-content-type-options": "nosniff",
       "cache-control": "private, max-age=31536000, immutable",
+      // Lets a video be played from any point (and at all, in Safari).
+      "accept-ranges": "bytes",
+    };
+    const range = byteRange(c.req.header("range"), bytes.length);
+    if (range === "unsatisfiable") {
+      return c.body(null, 416, { ...headers, "content-range": `bytes */${bytes.length}` });
+    }
+    if (!range) return c.body(bytes, 200, headers);
+    return c.body(bytes.subarray(range.start, range.end + 1), 206, {
+      ...headers,
+      "content-range": `bytes ${range.start}-${range.end}/${bytes.length}`,
     });
   });
 

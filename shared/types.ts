@@ -391,7 +391,7 @@ export interface ApiError {
   error: string;
 }
 
-/** An image pasted into a comment, stored locally until the review is submitted. */
+/** An image or video added to a comment, stored locally until the review is submitted. */
 export interface PasteAttachmentResponse {
   /** Path in this app's API, for use in Markdown. */
   path: string;

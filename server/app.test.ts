@@ -6,7 +6,7 @@ import type { DashboardResponse, PullSummary, ReviewState } from "../shared/type
 import { createApp, type AppDeps } from "./app.ts";
 import { GitHubError } from "./github/client.ts";
 import { createFakeClient } from "./github/testing.ts";
-import { localAttachmentPath, MAX_IMAGE_BYTES } from "../shared/attachments.ts";
+import { localAttachmentPath, MAX_IMAGE_BYTES, MAX_VIDEO_BYTES } from "../shared/attachments.ts";
 import { createAttachmentStore, type AttachmentStore } from "./store/attachmentStore.ts";
 import { createReviewStore, type ReviewStore } from "./store/reviewStore.ts";
 
@@ -326,23 +326,62 @@ describe("app", () => {
       expect([...new Uint8Array(await image.arrayBuffer())]).toEqual([1, 2, 3]);
     });
 
+    it("stores a video, which may be larger than an image", async () => {
+      const bytes = new Uint8Array(MAX_IMAGE_BYTES + 1);
+      const res = await upload("video/mp4", bytes);
+      expect(res.status).toBe(201);
+      const { path } = (await res.json()) as { path: string };
+      expect(path).toMatch(/\/images\/[0-9a-f-]{36}\.mp4$/);
+
+      const video = await request(path);
+      expect(video.headers.get("content-type")).toBe("video/mp4");
+      expect(video.headers.get("accept-ranges")).toBe("bytes");
+      expect((await video.arrayBuffer()).byteLength).toBe(bytes.length);
+    });
+
+    it("serves part of a file, so that a video can be played from any point", async () => {
+      const { path } = (await (
+        await upload("video/webm", new Uint8Array([1, 2, 3, 4]))
+      ).json()) as {
+        path: string;
+      };
+      const part = await request(path, { headers: { range: "bytes=1-2" } });
+      expect(part.status).toBe(206);
+      expect(part.headers.get("content-range")).toBe("bytes 1-2/4");
+      expect(part.headers.get("content-type")).toBe("video/webm");
+      expect([...new Uint8Array(await part.arrayBuffer())]).toEqual([2, 3]);
+
+      const outside = await request(path, { headers: { range: "bytes=4-" } });
+      expect(outside.status).toBe(416);
+      expect(outside.headers.get("content-range")).toBe("bytes */4");
+    });
+
     it("answers 404 for an unknown image", async () => {
       const path = localAttachmentPath(PR, "11111111-1111-4111-8111-111111111111.png");
       expect((await request(path)).status).toBe(404);
     });
 
-    it("accepts only the image types GitHub shows", async () => {
+    it("accepts only the image and video types GitHub shows", async () => {
       // SVG can carry scripts, which would run with access to this API.
-      for (const type of ["image/svg+xml", "image/bmp", "text/plain", "application/json"]) {
+      for (const type of [
+        "image/svg+xml",
+        "image/bmp",
+        "video/x-msvideo",
+        "text/plain",
+        "application/json",
+      ]) {
         expect((await upload(type, "x")).status, type).toBe(415);
       }
     });
 
-    it("rejects empty and oversized images", async () => {
+    it("rejects empty and oversized files", async () => {
       expect((await upload("image/png", new Uint8Array())).status).toBe(400);
-      const res = await upload("image/png", new Uint8Array(MAX_IMAGE_BYTES + 1));
-      expect(res.status).toBe(413);
-      await expect(res.json()).resolves.toEqual({ error: expect.stringMatching(/10 MB/) });
+      const image = await upload("image/png", new Uint8Array(MAX_IMAGE_BYTES + 1));
+      expect(image.status).toBe(413);
+      await expect(image.json()).resolves.toEqual({ error: "Images can be at most 10 MB." });
+      const video = await upload("video/quicktime", new Uint8Array(MAX_VIDEO_BYTES + 1));
+      expect(video.status).toBe(413);
+      await expect(video.json()).resolves.toEqual({ error: "Videos can be at most 100 MB." });
     });
 
     it("rejects images from other origins", async () => {

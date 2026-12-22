@@ -30,6 +30,29 @@ describe("DraftCard", () => {
     expect(container.textContent).toContain("See  here");
   });
 
+  it("shows a video that stands on its own line as a player", () => {
+    const path = localAttachmentPath(PR, "33333333-3333-4333-8333-333333333333.mp4");
+    const { container } = render(<DraftCard draft={draft(`Steps:\n\n${path}\n\nDone`)} />);
+    const video = container.querySelector("video");
+    expect(video?.getAttribute("src")).toBe(path);
+    expect(video?.hasAttribute("controls")).toBe(true);
+    // The player takes a line of its own, so the line break after it is not shown again.
+    expect(video?.parentElement?.textContent).toBe("Steps:\n\n\nDone");
+  });
+
+  it("leaves a video's path that is part of a sentence, which GitHub shows as a link", () => {
+    const path = localAttachmentPath(PR, "33333333-3333-4333-8333-333333333333.mp4");
+    const { container } = render(<DraftCard draft={draft(`See ${path} here`)} />);
+    expect(container.querySelector("video")).toBeNull();
+    expect(container.textContent).toContain(path);
+  });
+
+  it("shows an image pasted right after other text", () => {
+    const path = localAttachmentPath(PR, "11111111-1111-4111-8111-111111111111.png");
+    render(<DraftCard draft={draft(`Before:![image](${path})`)} />);
+    expect(screen.getByRole("img", { name: "image" }).getAttribute("src")).toBe(path);
+  });
+
   it("leaves other Markdown as written", () => {
     const body = "**bold** ![x](https://example.com/x.png)";
     const { container } = render(<DraftCard draft={draft(body)} />);

@@ -14,7 +14,7 @@
     "prepare": "vp config --no-agent"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.12",
+    "@hono/node-server": "^2.1.13",
     "@lezer/common": "^1.5.7",
     "@lezer/javascript": "^1.5.8",
     "@lezer/rust": "^1.0.3",
